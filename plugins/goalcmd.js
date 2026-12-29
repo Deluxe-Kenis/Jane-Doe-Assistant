@@ -582,11 +582,12 @@ function drawGoalCanvas(data) {
   cv.rect(600, 116, 1, 190, C.slate, 0.12);
 
   // Columna derecha: categorías y comandos por categoría
-  cv.text("CATEGORIAS", 624, 112, 2, C.dim);
   const cats = data.categories || [];
-  const rowH = Math.max(22, Math.min(28, Math.floor(168 / Math.max(1, cats.length))));
-  for (let i = 0; i < cats.length && i < 6; i++) {
-    const ry = 140 + i * rowH;
+  cv.text("CATEGORIAS (" + cats.length + ")", 624, 112, 2, C.dim);
+  const rowH = cats.length <= 6 ? 26 : cats.length <= 9 ? 19 : Math.max(14, Math.floor(176 / Math.max(1, cats.length)));
+  const startY = cats.length <= 6 ? 140 : 128;
+  for (let i = 0; i < cats.length && i < 12; i++) {
+    const ry = startY + i * rowH;
     const col = palette[i % palette.length];
     dot(cv, 630, ry + 7, 4, col, 0.9);
     cv.text(cats[i].title, 646, ry, 2, C.ink);
