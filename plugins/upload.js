@@ -353,11 +353,12 @@ export default {
         buttons
       };
       console.log("UPLOAD-BUTTONS-START:media=" + (banner || "none"));
+      const tSend = Date.now();
       try {
         await m.buttons(card);
-        console.log("UPLOAD-BUTTONS-OK");
+        console.log("UPLOAD-BUTTONS-OK:ms=" + (Date.now() - tSend));
       } catch (e) {
-        console.log("UPLOAD-BUTTONS-ERROR:" + e.message);
+        console.log("UPLOAD-BUTTONS-ERROR:ms=" + (Date.now() - tSend) + " " + e.message);
         await m.reply(body);
       }
     } catch (e) {
