@@ -4,13 +4,13 @@
 //   ffmpeg -vf scale=min\(64\,iw\):-2 ...
 // sin comillas; el shell se come los '\' y ffmpeg recibe scale=min(64,iw):-2,
 // que falla con "No such filter: 'iw):-2'" (exit 8) y deja los thumbnails en 0 bytes.
-// Este envoltorio reescapa la coma y llama al ffmpeg real.
+// En algunos builds (PNG RGB) además falla con EINVAL (exit 234) al convertir a yuvj420p.
+// Este envoltorio normaliza el filtro y reintenta con variantes compatibles.
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
 const self = fs.realpathSync(__filename);
-const selfDir = path.dirname(self);
 
 function isExecutable(p) {
   try {
@@ -37,9 +37,44 @@ function findRealFfmpeg() {
   return null;
 }
 
-function fixFilter(arg) {
-  // scale=min(64,iw):-2  ->  scale=min(64\,iw):-2
-  return arg.replace(/(scale=min\()([^,()]+),([^()]+)\)/i, '$1$2\\,$3)');
+function normalizeScaleFilter(arg) {
+  // scale=min(64,iw):-2 / scale=min(64\,iw):-2 / con \\ -> scale=min(64\,iw):-2
+  if (!/scale=min\(/i.test(arg)) return null;
+  return arg.replace(/scale=min\(([^)]*)\)/i, (m, inner) => {
+    const parts = inner.replace(/\\/g, '').split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length < 2) return m;
+    return 'scale=min(' + parts.join('\\,') + ')';
+  });
+}
+
+function buildCandidateArgs(rawArgs) {
+  const args = rawArgs.slice();
+  let idx = -1;
+  for (let i = 0; i < args.length - 1; i++) {
+    if (args[i] === '-vf' || args[i] === '-filter:v') {
+      idx = i + 1;
+      break;
+    }
+  }
+  if (idx < 0) return [args];
+  const normalized = normalizeScaleFilter(args[idx]);
+  if (!normalized) return [args];
+  const variants = [
+    normalized,
+    normalized + ',format=yuvj420p',
+    'scale=64:-2,format=yuvj420p',
+    'scale=64:-2'
+  ];
+  const seen = new Set();
+  const out = [];
+  for (const variant of variants) {
+    if (seen.has(variant)) continue;
+    seen.add(variant);
+    const copy = args.slice();
+    copy[idx] = variant;
+    out.push(copy);
+  }
+  return out;
 }
 
 const real = findRealFfmpeg();
@@ -48,10 +83,16 @@ if (!real) {
   process.exit(127);
 }
 
-const args = process.argv.slice(2).map(fixFilter);
-const res = spawnSync(real, args, { stdio: 'inherit' });
-if (res.error) {
-  console.error('[bin/ffmpeg] ' + res.error.message);
-  process.exit(127);
+const candidates = buildCandidateArgs(process.argv.slice(2));
+let last = 0;
+for (const args of candidates) {
+  const res = spawnSync(real, args, { stdio: 'inherit' });
+  if (res.error) {
+    console.error('[bin/ffmpeg] ' + res.error.message);
+    process.exit(127);
+  }
+  const status = typeof res.status === 'number' ? res.status : 1;
+  if (status === 0) process.exit(0);
+  last = status;
 }
-process.exit(typeof res.status === 'number' ? res.status : 1);
+process.exit(last);
