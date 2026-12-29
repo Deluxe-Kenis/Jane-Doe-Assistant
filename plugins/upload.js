@@ -177,8 +177,17 @@ async function uploadWithFetch(fetch, signal, bytes, fileName, mime, expire) {
   return parseResponse(await res.text());
 }
 let bannerPath = null;
+function ensureMediaDir(baseDir) {
+  const mediaDir = baseDir + "/media";
+  try {
+    os.stat(mediaDir);
+  } catch {
+    os.mkdir(mediaDir);
+  }
+}
 async function getBannerPath(baseDir, signal) {
   if (bannerPath) return bannerPath;
+  ensureMediaDir(baseDir);
   const target = baseDir + "/media/kadokun-banner.png";
   try {
     const [st] = os.stat(target);
@@ -319,17 +328,18 @@ export default {
         { type: "quick_reply", display_text: "⬆️ Subir otro", id: prefix + "upload" }
       ];
       const baseDir = ctx.config?.baseDir || ".";
+      // Texto primero: si el host se cuelga generando el thumbnail
+      // de la imagen, el link ya llegó igual.
+      await m.reply(body);
       try {
         const banner = await getBannerPath(baseDir, signal);
         await m.reply({
           type: "image",
           media: banner,
-          mimetype: "image/png",
-          caption: body
+          mimetype: "image/png"
         });
       } catch (e) {
         console.log("UPLOAD-BANNER-ERROR:" + e.message);
-        await m.reply(body);
       }
       try {
         await m.buttons({
