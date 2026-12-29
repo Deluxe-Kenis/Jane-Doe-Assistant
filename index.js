@@ -1,25 +1,27 @@
 const { spawn } = require('child_process');
-const { chmodSync, existsSync } = require('fs');
+const fs = require('fs');
 const path = require('path');
 
 const dir = __dirname;
 const bin = path.join(dir, 'takashi-bot');
 const config = path.join(dir, 'takashi.json');
+const pluginDir = path.join(dir, 'plugins');
 
 // #update sale con std.exit(3) para pedirle al supervisor que relance el binario.
 const RESTART_CODE = 3;
 const MAX_CRASH_RETRIES = 3;
+const PLUGIN_SCAN_MS = 3000;
 
-if (!existsSync(config)) {
+if (!fs.existsSync(config)) {
   console.error('[Jane Doe] Falta takashi.json. Copia takashi.example.json a takashi.json y completa tus datos.');
   process.exit(1);
 }
-if (!existsSync(bin)) {
+if (!fs.existsSync(bin)) {
   console.error('[Jane Doe] No se encontró takashi-bot en la carpeta del proyecto.');
   process.exit(1);
 }
 
-try { chmodSync(bin, 0o755); } catch {}
+try { fs.chmodSync(bin, 0o755); } catch {}
 
 if (process.platform !== 'linux' || process.arch !== 'x64') {
   console.error(`[Jane Doe] Este bot necesita Linux x86_64. Entorno actual: ${process.platform}/${process.arch}`);
@@ -30,6 +32,7 @@ const env = { ...process.env, TAKASHI_BASE_DIR: dir };
 
 let child = null;
 let stopping = false;
+let pluginRestartPending = false;
 let crashRetries = 0;
 let updateRestarts = 0;
 let lastStart = 0;
@@ -54,6 +57,15 @@ function start() {
 async function onExit(code, signal) {
   child = null;
   if (stopping) return;
+
+  // Reinicio provocado por cambios en plugins/: no salir, solo relanzar.
+  if (signal === 'SIGTERM' && pluginRestartPending) {
+    pluginRestartPending = false;
+    console.log('[Jane Doe] Plugins actualizados; relanzando takashi-bot…');
+    await sleep(800);
+    start();
+    return;
+  }
 
   if (signal) {
     console.error(`[Jane Doe] takashi-bot terminó por señal ${signal}`);
@@ -90,6 +102,54 @@ async function onExit(code, signal) {
   process.exit(code ?? 1);
 }
 
+function scanPluginMtimes() {
+  let changed = false;
+  const files = [];
+  try {
+    files = fs.readdirSync(pluginDir).filter((f) => f.endsWith('.js'));
+  } catch {}
+  for (const f of files) {
+    try {
+      const st = fs.statSync(path.join(pluginDir, f));
+      const prev = pluginMtimes.get(f);
+      const cur = st.mtimeMs;
+      if (prev === undefined) {
+        pluginMtimes.set(f, cur);
+        changed = true; // archivo nuevo
+      } else if (cur !== prev) {
+        pluginMtimes.set(f, cur);
+        changed = true;
+      }
+    } catch {}
+  }
+  for (const f of pluginMtimes.keys()) {
+    if (!files.includes(f)) {
+      pluginMtimes.delete(f);
+      changed = true; // archivo eliminado
+    }
+  }
+  return changed;
+}
+
+const pluginMtimes = new Map();
+
+function startPluginWatcher() {
+  // Primera pasada: solo establece la línea base, sin reiniciar.
+  scanPluginMtimes();
+  setInterval(() => {
+    if (stopping) return;
+    if (scanPluginMtimes()) {
+      console.log('[Jane Doe] Cambio detectado en plugins/; relanzando takashi-bot…');
+      pluginRestartPending = true;
+      if (child && child.pid) {
+        try { child.kill('SIGTERM'); } catch {}
+      } else {
+        start();
+      }
+    }
+  }, PLUGIN_SCAN_MS).unref?.();
+}
+
 function shutdown(signal) {
   if (stopping) return;
   stopping = true;
@@ -108,3 +168,4 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGHUP', () => shutdown('SIGHUP'));
 
 start();
+startPluginWatcher();
