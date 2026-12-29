@@ -701,7 +701,18 @@ export default {
   timeoutMs: 180000,
   async run({ m, argv, registry, config, signal }) {
     const goal = 1000;
-    const VIRTUAL_GROUPS = { search: "tools", tools: "tools", images: "tools", ai: "ai", games: "fun" };
+    const VNAMES = { search: "tools", tools: "tools", images: "tools", ai: "ai", games: "fun" };
+    const vgroup = (p) => {
+      const nm = String(p?.name || "").toLowerCase();
+      if (VNAMES[nm]) return VNAMES[nm];
+      const cmds = (p?.commands || []).map((x) => String(x).toLowerCase());
+      const has = (...xs) => xs.some((x) => cmds.includes(x));
+      if (has("goalcmd", "imdb", "libros", "noticias")) return "info";
+      if (has("google", "ssweb", "imgsearch", "meme", "tempmail", "weather")) return "tools";
+      if (has("ai", "img", "resumir", "explica", "poema", "code")) return "ai";
+      if (has("ppt", "adivina", "ahorcado", "trivia", "8ball", "ship")) return "fun";
+      return null;
+    };
     const map = new Map();
     const seenPlugins = new Set();
     for (const c of registry.visibleCategories()) {
@@ -709,7 +720,7 @@ export default {
         const key = String(p.name || p.commands?.[0] || "") + "|" + (p.commands || []).join(",");
         if (seenPlugins.has(key)) continue;
         seenPlugins.add(key);
-        const target = VIRTUAL_GROUPS[p.name] || c;
+        const target = vgroup(p) || c;
         if (!map.has(target)) map.set(target, []);
         map.get(target).push(p);
       }

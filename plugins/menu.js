@@ -40,6 +40,17 @@ const sortCategories = (list) => [...list].sort((a, b) => {
   return a.localeCompare(b);
 });
 const VIRTUAL_GROUPS = { search: "tools", tools: "tools", images: "tools", ai: "ai", games: "fun" };
+function virtualGroupOf(p) {
+  const name = String(p?.name || "").toLowerCase();
+  if (VIRTUAL_GROUPS[name]) return VIRTUAL_GROUPS[name];
+  const cmds = (p?.commands || []).map((c) => String(c).toLowerCase());
+  const has = (...xs) => xs.some((x) => cmds.includes(x));
+  if (has("google", "ssweb", "imgsearch", "meme", "tempmail", "weather")) return "tools";
+  if (has("goalcmd", "imdb", "libros", "noticias")) return "info";
+  if (has("ai", "img", "resumir", "explica", "poema", "code")) return "ai";
+  if (has("ppt", "adivina", "ahorcado", "trivia", "8ball", "ship")) return "fun";
+  return null;
+}
 function makeRegistryView(registry) {
   const map = new Map();
   const seen = new Set();
@@ -48,7 +59,7 @@ function makeRegistryView(registry) {
       const key = String(p.name || p.commands?.[0] || "") + "|" + (p.commands || []).join(",");
       if (seen.has(key)) continue;
       seen.add(key);
-      const target = VIRTUAL_GROUPS[p.name] || cat;
+      const target = virtualGroupOf(p) || cat;
       if (!map.has(target)) map.set(target, []);
       map.get(target).push(p);
     }
