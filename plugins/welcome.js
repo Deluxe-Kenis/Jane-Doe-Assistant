@@ -802,9 +802,93 @@ async function sendText(client, chat, text, mentionedJids) {
   await client.message.send(chat, { type: "text", text, contextInfo: { mentionedJids } });
 }
 
+async function sendWelcomeCard(ctx, opts) {
+  const { client, config } = ctx;
+  const baseDir = config?.baseDir || ".";
+  const { kind, chat, targets } = opts;
+    const shown = targets.slice(0, MAX_MENTION);
+    const tags = shown.map((t) => "@" + userPart(t.jid)).join(" ");
+    const extra = targets.length > shown.length ? " y " + (targets.length - shown.length) + " miembros más" : "";
+    const prefix = config?.prefix?.[0] || "#";
+    const custom = opts.customText;
+    const meta = await groupMeta(ctx, chat);
+    const groupName = meta?.subject || opts.fallbackGroupName || "Grupo";
+    const defMsg = kind === "welcome" ? "¡Bienvenido/a " + tags + extra + " al grupo! Esperamos que te sientas cómodo/a." : "¡Hasta luego " + tags + extra + ", gracias por pasar por aquí!";
+    const caption = custom ? custom.replace(/\{user\}/gi, tags).replace(/\{grupo\}/gi, opts.fallbackGroupName || (meta ? groupName : "el grupo")) : defMsg;
+    const mentionedJids = shown.map((t) => t.jid);
+    const memberCount = meta?.size ?? meta?.totalParticipants ?? meta?.participants?.length ?? "?";
+    const now = new Date();
+    const time = now.toISOString().slice(11, 16) + " UTC";
+    const firstName = shown[0].label || userPart(shown[0].jid);
+    const namesTitle = shown.length > 1 ? firstName + " Y " + shown.length + " MAS" : firstName;
+
+    let imageBytes = null;
+    try {
+      imageBytes = await makeWelcomeImage(baseDir, {
+        kind, botName: config.bot.name,
+        namesTitle, initial: firstName[0] || "?",
+        groupName, groupShort: groupName,
+        memberCount, time,
+        message: kind === "welcome" ? "DISFRUTA TU ESTANCIA EN EL GRUPO" : "GRACIAS POR HABER ESTADO"
+      }, ctx.signal);
+    } catch (e) {
+      console.log("WELCOME-CANVAS-ERROR:" + e.message);
+    }
+
+    const btn = [{ type: "quick_reply", display_text: "👋 Saludar", id: prefix + "saludar " + shown[0].jid }];
+    let relPath = null;
+    if (imageBytes) {
+      try {
+        ensureMediaDir(baseDir);
+        relPath = "media/welcome-" + String(chat).replace(/[^0-9A-Za-z_-]/g, "") + ".jpg";
+        const f = std.open(baseDir + "/" + relPath, "wb");
+        if (f) { f.write(imageBytes.buffer, imageBytes.byteOffset, imageBytes.byteLength); f.close(); }
+        else relPath = null;
+      } catch (e) {
+        console.log("WELCOME-SAVE-IMAGE-ERROR:" + e.message);
+        relPath = null;
+      }
+    }
+    const cachedM = mButtonsCache.get(chat);
+    if (relPath && typeof cachedM?.buttons === "function") {
+      try {
+        await cachedM.buttons({
+          media: relPath,
+          title: config.bot.name,
+          footer: config.bot.name,
+          body: caption,
+          buttons: btn
+        });
+        return;
+      } catch (e) {
+        console.log("WELCOME-CACHED-BUTTONS-ERROR:" + e.message);
+      }
+    }
+    if (imageBytes) {
+      try {
+        await client.message.send(chat, {
+          type: "image",
+          media: imageBytes,
+          mimetype: "image/jpeg",
+          caption,
+          contextInfo: { mentionedJids }
+        });
+        return;
+      } catch (e) {
+        console.log("WELCOME-IMAGE-ERROR:" + e.message);
+      }
+    }
+    try {
+      await sendText(client, chat, caption, mentionedJids);
+    } catch (e) {
+      console.log("WELCOME-SEND-ERROR:" + chat + ": " + e.message);
+    }
+
+}
+
 export default {
   name: "welcome",
-  commands: ["welcome", "bienvenida", "goodbye", "despedida", "setwelcome", "setgoodbye", "saludar"],
+  commands: ["welcome", "bienvenida", "goodbye", "despedida", "setwelcome", "setgoodbye", "saludar", "testwelcome", "testbienvenida", "testgoodbye", "testdespedida"],
   aliases: ["bdespedida", "welcomeconfig"],
   category: "group",
   description: "Bienvenida y despedida de miembros con canvas y botón de saludo (admin)",
@@ -815,6 +899,36 @@ export default {
     const cmd = String(command || "").toLowerCase();
     const input = String(args ?? (Array.isArray(argv) ? argv.join(" ") : "")).trim();
     if (isGroup) cacheM(m);
+
+    if (cmd === "testwelcome" || cmd === "testbienvenida" || cmd === "testgoodbye" || cmd === "testdespedida") {
+      if (!isGroup) {
+        await m.reply("Este comando solo puede usarse en grupos.");
+        return;
+      }
+      const adminInfo = await checkAdmin(ctx);
+      if (!adminInfo.isAdmin && !isOwner) {
+        await m.reply("Solo los administradores del grupo o el dueño pueden probar la bienvenida.");
+        return;
+      }
+      const kind = (cmd === "testgoodbye" || cmd === "testdespedida") ? "goodbye" : "welcome";
+      const ci = m.message?.extendedTextMessage?.contextInfo || m.message?.imageMessage?.contextInfo || m.message?.videoMessage?.contextInfo || null;
+      let targetJid = m.sender || "";
+      if (ci?.mentionedJid?.length) targetJid = ci.mentionedJid[0];
+      else if (ci?.participant) targetJid = ci.participant;
+      if (!targetJid) targetJid = "0@s.whatsapp.net";
+      if (!String(targetJid).includes("@")) targetJid = String(targetJid) + "@s.whatsapp.net";
+      const label = (ci?.mentionedJid?.length || ci?.participant) ? userPart(targetJid) : (cleanText(String(m.pushName || "")).slice(0, 18) || userPart(targetJid));
+      const baseDir = ctx.config?.baseDir || ".";
+      const state = loadState(baseDir);
+      const entry = state[m.chat] ?? {};
+      await sendWelcomeCard(ctx, {
+        kind, chat: m.chat,
+        targets: [{ jid: targetJid, label }],
+        customText: entry[kind + "Text"],
+        fallbackGroupName: undefined
+      });
+      return;
+    }
 
     if (cmd === "saludar") {
       let target = String(argv[0] || "").trim();
@@ -913,82 +1027,10 @@ export default {
       targets.push({ jid, label: p.notify || p.name || p.pushName || userPart(jid) });
     }
     if (!targets.length) return;
-    const shown = targets.slice(0, MAX_MENTION);
-    const tags = shown.map((t) => "@" + userPart(t.jid)).join(" ");
-    const extra = targets.length > shown.length ? " y " + (targets.length - shown.length) + " miembros más" : "";
-    const prefix = config?.prefix?.[0] || "#";
-    const custom = entry[kind + "Text"];
-    const defMsg = kind === "welcome" ? "¡Bienvenido/a " + tags + extra + " al grupo! Esperamos que te sientas cómodo/a." : "¡Hasta luego " + tags + extra + ", gracias por pasar por aquí!";
-    const caption = custom ? custom.replace(/\{user\}/gi, tags).replace(/\{grupo\}/gi, event?.groupName || "el grupo") : defMsg;
-    const mentionedJids = shown.map((t) => t.jid);
-    const meta = await groupMeta(ctx, chat);
-    const groupName = meta?.subject || event?.groupName || event?.subject || "Grupo";
-    const memberCount = meta?.size ?? meta?.totalParticipants ?? meta?.participants?.length ?? "?";
-    const now = new Date();
-    const time = now.toISOString().slice(11, 16) + " UTC";
-    const firstName = shown[0].label || userPart(shown[0].jid);
-    const namesTitle = shown.length > 1 ? firstName + " Y " + shown.length + " MAS" : firstName;
-
-    let imageBytes = null;
-    try {
-      imageBytes = await makeWelcomeImage(baseDir, {
-        kind, botName: config.bot.name,
-        namesTitle, initial: firstName[0] || "?",
-        groupName, groupShort: groupName,
-        memberCount, time,
-        message: kind === "welcome" ? "DISFRUTA TU ESTANCIA EN EL GRUPO" : "GRACIAS POR HABER ESTADO"
-      }, ctx.signal);
-    } catch (e) {
-      console.log("WELCOME-CANVAS-ERROR:" + e.message);
-    }
-
-    const btn = [{ type: "quick_reply", display_text: "👋 Saludar", id: prefix + "saludar " + shown[0].jid }];
-    let relPath = null;
-    if (imageBytes) {
-      try {
-        ensureMediaDir(baseDir);
-        relPath = "media/welcome-" + String(chat).replace(/[^0-9A-Za-z_-]/g, "") + ".jpg";
-        const f = std.open(baseDir + "/" + relPath, "wb");
-        if (f) { f.write(imageBytes.buffer, imageBytes.byteOffset, imageBytes.byteLength); f.close(); }
-        else relPath = null;
-      } catch (e) {
-        console.log("WELCOME-SAVE-IMAGE-ERROR:" + e.message);
-        relPath = null;
-      }
-    }
-    const cachedM = mButtonsCache.get(chat);
-    if (relPath && typeof cachedM?.buttons === "function") {
-      try {
-        await cachedM.buttons({
-          media: relPath,
-          title: config.bot.name,
-          footer: config.bot.name,
-          body: caption,
-          buttons: btn
-        });
-        return;
-      } catch (e) {
-        console.log("WELCOME-CACHED-BUTTONS-ERROR:" + e.message);
-      }
-    }
-    if (imageBytes) {
-      try {
-        await client.message.send(chat, {
-          type: "image",
-          media: imageBytes,
-          mimetype: "image/jpeg",
-          caption,
-          contextInfo: { mentionedJids }
-        });
-        return;
-      } catch (e) {
-        console.log("WELCOME-IMAGE-ERROR:" + e.message);
-      }
-    }
-    try {
-      await sendText(client, chat, caption, mentionedJids);
-    } catch (e) {
-      console.log("WELCOME-SEND-ERROR:" + chat + ": " + e.message);
-    }
+    await sendWelcomeCard(ctx, {
+      kind, chat, targets,
+      customText: entry[kind + "Text"],
+      fallbackGroupName: event?.groupName || event?.subject
+    });
   }
 };
