@@ -284,6 +284,7 @@ export default {
         title: "Kadokun Cloud · Link listo",
         footer: result.url,
         body: "Toca para copiar o abrir el enlace:",
+        media: "https://cloud.kadokun.tech/my4vs9j7.png",
         buttons
       }).catch(() => {});
     } catch (e) {
