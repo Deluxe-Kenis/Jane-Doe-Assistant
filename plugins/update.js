@@ -203,12 +203,12 @@ async function applyUpdate(ctx, info, repo, prefix) {
     "mkdir -p \"$1/baileys.bak/shims\"",
     "for f in \"$1\"/baileys/*.mjs \"$1\"/baileys/package.json; do [ -f \"$f\" ] && cp -f \"$f\" \"$1/baileys.bak/\"; done",
     "for f in \"$1\"/baileys/shims/*.mjs; do [ -f \"$f\" ] && cp -f \"$f\" \"$1/baileys.bak/shims/\"; done",
-    "for f in \"$SRC\"/plugins/*.js; do [ -f \"$f\" ] && cp -f \"$f\" \"$1/plugins/\"; done",
+    "for f in \"$SRC\"/plugins/*.js \"$SRC\"/plugins/package.json; do [ -f \"$f\" ] && cp -f \"$f\" \"$1/plugins/\"; done",
     "for f in \"$SRC\"/baileys/*.mjs \"$SRC\"/baileys/package.json; do [ -f \"$f\" ] && cp -f \"$f\" \"$1/baileys/\"; done",
     "for f in \"$SRC\"/baileys/shims/*.mjs; do [ -f \"$f\" ] && cp -f \"$f\" \"$1/baileys/shims/\"; done",
-    "if [ -d \"$SRC/scraper\" ]; then for f in \"$SRC\"/scraper/*.js; do [ -f \"$f\" ] && cp -f \"$f\" \"$1/scraper/\"; done; fi",
+    "if [ -d \"$SRC/scraper\" ]; then for f in \"$SRC\"/scraper/*.js \"$SRC\"/scraper/package.json; do [ -f \"$f\" ] && cp -f \"$f\" \"$1/scraper/\"; done; fi",
     "if [ -d \"$SRC/media\" ]; then for f in \"$SRC\"/media/*; do [ -f \"$f\" ] && cp -f \"$f\" \"$1/media/\"; done; fi",
-    "if [ -d \"$SRC/lib\" ]; then for f in \"$SRC\"/lib/*.js; do [ -f \"$f\" ] && cp -f \"$f\" \"$1/lib/\"; done; fi",
+    "if [ -d \"$SRC/lib\" ]; then for f in \"$SRC\"/lib/*.js \"$SRC\"/lib/package.json; do [ -f \"$f\" ] && cp -f \"$f\" \"$1/lib/\"; done; fi",
     "[ -f \"$1/plugins/menu.js\" ] && [ -f \"$1/baileys/server.mjs\" ] || exit 131",
     "rm -rf \"$2\""
   ].join("\n");
