@@ -135,7 +135,7 @@ async function sendCard(m, info, state, config, prefix, status) {
     { type: "quick_reply", display_text: "🔄 Verificar", id: prefix + "update check" }
   ];
   await m.buttons({
-    media: "media/menu.jpg",
+    media: "media/update.jpg",
     title: config.bot.name + " · Update",
     footer: config.bot.name + " · " + shortSha(info.sha),
     body,

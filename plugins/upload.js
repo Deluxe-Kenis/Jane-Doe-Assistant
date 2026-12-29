@@ -322,11 +322,13 @@ export default {
         "*Link directo:*",
         result.url
       ].join("\n");
+      const copyBtn = { type: "cta_copy", display_text: "📋 Copiar link", id: "copiar", copy_code: result.url };
       const buttons = [
+        copyBtn,
         { type: "quick_reply", display_text: "⬆️ Subir otro", id: prefix + "upload" },
-        { type: "quick_reply", display_text: "📋 Menú", id: prefix + "menu" },
-        { type: "quick_reply", display_text: "👑 Dueño", id: prefix + "owner" }
+        { type: "quick_reply", display_text: "📋 Menú", id: prefix + "menu" }
       ];
+      const buttonsFallback = buttons.slice(1);
       const baseDir = ctx.config?.baseDir || ".";
       let banner = null;
       try {
@@ -359,7 +361,13 @@ export default {
         console.log("UPLOAD-BUTTONS-OK:ms=" + (Date.now() - tSend));
       } catch (e) {
         console.log("UPLOAD-BUTTONS-ERROR:ms=" + (Date.now() - tSend) + " " + e.message);
-        await m.reply(body);
+        try {
+          await m.buttons({ ...card, buttons: buttonsFallback });
+          console.log("UPLOAD-BUTTONS-OK-SIN-COPIAR:ms=" + (Date.now() - tSend));
+        } catch (e2) {
+          console.log("UPLOAD-BUTTONS-FALLBACK-ERROR:ms=" + (Date.now() - tSend) + " " + e2.message);
+          await m.reply(body);
+        }
       }
     } catch (e) {
       if (signal?.aborted) throw e;
