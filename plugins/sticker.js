@@ -132,7 +132,7 @@ function makeConvertDir(baseDir) {
   }
   throw new Error("no se pudo crear la carpeta temporal de stickers");
 }
-async function runConvert(input, animated, dims, baseDir, signal) {
+async function runConvert(input, animated, dims, baseDir, signal, inputKind) {
   const dir = makeConvertDir(baseDir);
   const ownInput = !input.path;
   const inPath = input.path || dir + "/input.bin";
@@ -146,8 +146,14 @@ async function runConvert(input, animated, dims, baseDir, signal) {
     } else if (animated) {
       script = "command -v gif2webp >/dev/null 2>&1 || exit 127; timeout -k 2 25 gif2webp -quiet -lossy -q 80 \"$1\" -o \"$2\" || exit $?; s=$(stat -c%s \"$2\"); if [ \"$s\" -gt " + MAX_STICKER_BYTES + " ]; then timeout -k 2 25 gif2webp -quiet -lossy -q 45 \"$1\" -o \"$2\" || exit $?; fi; s=$(stat -c%s \"$2\"); if [ \"$s\" -gt " + MAX_STICKER_BYTES + " ]; then timeout -k 2 25 gif2webp -quiet -lossy -q 25 \"$1\" -o \"$2\" || exit $?; fi";
     } else {
-      // Imagen estática: copiar tal cual, sin ffmpeg ni cwebp. WhatsApp acepta JPG/PNG/WebP como sticker.
-      script = "cp \"$1\" \"$2\" || exit $?";
+      // Imagen estática: convertir a WebP con cwebp (sin ffmpeg). Si no hay cwebp, copiar tal cual.
+      if (inputKind === "webp") {
+        script = "cp \"$1\" \"$2\" || exit $?";
+      } else {
+        const side = Math.min(dims.width || 0, dims.height || 0);
+        const crop = side > 0 ? " -crop " + Math.floor(((dims.width || side) - side) / 2) + " " + Math.floor(((dims.height || side) - side) / 2) + " " + side + " " + side : "";
+        script = "if command -v cwebp >/dev/null 2>&1; then timeout -k 2 25 cwebp -quiet -q 80" + crop + " -resize 512 512 \"$1\" -o \"$2\" || exit $?; s=$(stat -c%s \"$2\"); if [ \"$s\" -gt " + MAX_STICKER_BYTES + " ]; then timeout -k 2 25 cwebp -quiet -q 45" + crop + " -resize 512 512 \"$1\" -o \"$2\" || exit $?; fi; s=$(stat -c%s \"$2\"); if [ \"$s\" -gt " + MAX_STICKER_BYTES + " ]; then timeout -k 2 25 cwebp -quiet -q 25" + crop + " -resize 512 512 \"$1\" -o \"$2\" || exit $?; fi; else cp \"$1\" \"$2\" || exit $?; fi";
+      }
     }
     const errPath = dir + "/convert.err";
     const quoted = (p) => "'" + String(p).replace(/'/g, "'\\''") + "'";
@@ -195,8 +201,8 @@ async function runConvert(input, animated, dims, baseDir, signal) {
     os.remove(dir);
   }
 }
-function convertQueued(input, animated, dims, baseDir, signal) {
-  const job = convChain.then(() => runConvert(input, animated, dims, baseDir, signal));
+function convertQueued(input, animated, dims, baseDir, signal, inputKind) {
+  const job = convChain.then(() => runConvert(input, animated, dims, baseDir, signal, inputKind));
   convChain = job.catch(() => {});
   return job;
 }
@@ -251,9 +257,11 @@ export default {
         }
         let dims = probeDims(thumb, "jpeg");
         if (!dims.width || !dims.height) dims = { width: num(node.width), height: num(node.height) };
-        const outBytes = await convertQueued({ bytes: thumb }, false, dims, baseDir, signal);
-        const outDims = probeDims(outBytes, "jpeg");
-        await m.reply({ type: "sticker", media: outBytes, mimetype: "image/jpeg", width: outDims.width || 512, height: outDims.height || 512, isAnimated: false });
+        const outBytes = await convertQueued({ bytes: thumb }, false, dims, baseDir, signal, "jpeg");
+        const oKind = sniff(outBytes);
+        const outDims = probeDims(outBytes, oKind === "unknown" ? "jpeg" : oKind);
+        const outMime = oKind === "webp" ? "image/webp" : "image/jpeg";
+        await m.reply({ type: "sticker", media: outBytes, mimetype: outMime, width: outDims.width || 512, height: outDims.height || 512, isAnimated: false });
         console.log("STICKER-TIMING:kind=video-thumb in=" + thumb.length + " out=" + outBytes.length + " ms=" + (Date.now() - t0) + " animated=false dims=" + (outDims.width || 0) + "x" + (outDims.height || 0));
         return;
       }
@@ -287,9 +295,10 @@ export default {
         await m.reply("Las dimensiones del GIF son demasiado grandes para un sticker animado, máximo 1024 px.");
         return;
       }
-      const outBytes = await convertQueued(input, animated, dims, baseDir, signal);
-      const outDims = probeDims(outBytes, kind);
-      const outMime = kind === "jpeg" ? "image/jpeg" : kind === "png" ? "image/png" : "image/webp";
+      const outBytes = await convertQueued(input, animated, dims, baseDir, signal, kind);
+      const outKind = sniff(outBytes);
+      const outDims = probeDims(outBytes, outKind === "unknown" ? kind : outKind);
+      const outMime = outKind === "webp" ? "image/webp" : outKind === "png" ? "image/png" : outKind === "jpeg" ? "image/jpeg" : kind === "jpeg" ? "image/jpeg" : kind === "png" ? "image/png" : "image/webp";
       await m.reply({ type: "sticker", media: outBytes, mimetype: outMime, width: outDims.width || 512, height: outDims.height || 512, isAnimated: animated });
       console.log("STICKER-TIMING:kind=" + kind + " in=" + inSize + " out=" + outBytes.length + " ms=" + (Date.now() - t0) + " animated=" + animated + " dims=" + (outDims.width || 0) + "x" + (outDims.height || 0));
     } catch (e) {
