@@ -1,0 +1,303 @@
+# Jane Doe Assistant — Manual de usuario
+
+Basado en **Takashi** (MBJS/libmochiberry), traducido y personalizado al español.
+
+Es un bot de WhatsApp que funciona como **un único programa pequeño** en Linux. **No** necesita Node.js ni `npm install`. Si puedes copiar archivos y escribir unos pocos comandos, puedes ejecutarlo.
+
+---
+
+## Requisitos
+
+1. Una computadora o servidor Linux **x86\_64** (Intel/AMD de 64 bits).
+2. Un número de WhatsApp para el bot. Usa un número que puedas abrir en un teléfono, porque lo vincularás en el paso 5.
+3. Estas bibliotecas del sistema: libsodium, OpenSSL, zlib y SQLite. La mayoría de los servidores ya las tienen. En Debian/Ubuntu, si falta alguna, instálalas con:
+
+```sh
+sudo apt update
+sudo apt install -y libsodium23 libssl3 zlib1g libsqlite3-0
+```
+
+Los nombres de los paquetes pueden variar según la versión. Si `apt` no encuentra un paquete, busca el nombre de esa biblioteca para tu versión o prueba a ejecutar el bot directamente: puede que ya funcione.
+
+> **Importante:** el binario `takashi-bot` es solo para **x86\_64**. No funciona en ARM (Raspberry Pi, teléfonos Android) ni en Windows.
+
+---
+
+## Paso 1 — Descargar el bot
+
+Descarga estos archivos de este repositorio (o clónalo):
+
+- `takashi-bot` — el programa del bot
+- `plugins/` — los comandos del bot (traducidos al español)
+- `scraper/` — archivos auxiliares para los comandos de TikTok/YouTube
+- `media/` — imagen del menú
+- `takashi.example.json` — archivo de configuración de ejemplo
+
+Pon todo en **una sola carpeta**, así:
+
+```text
+takashi/
+  takashi-bot
+  takashi.json
+  takashi.example.json
+  plugins/
+  scraper/
+  media/
+```
+
+Mantén las carpetas junto a `takashi-bot`. No muevas `plugins/`, `scraper/` ni `media/` a otro lugar.
+
+---
+
+## Paso 2 — Hacer el bot ejecutable
+
+Abre una terminal **dentro de la carpeta del bot** y ejecuta:
+
+```sh
+chmod +x takashi-bot
+```
+
+Solo se hace una vez. Si te lo saltas, Linux dirá "Permission denied" al intentar iniciarlo.
+
+---
+
+## Paso 3 — Crear tu archivo de configuración
+
+Copia el ejemplo:
+
+```sh
+cp takashi.example.json takashi.json
+```
+
+Abre `takashi.json` con cualquier editor de texto. En esta versión ya viene configurado:
+
+```json
+{
+  "bot": {
+    "name": "Jane Doe Assistant",
+    "number": "5218111234567",
+    "version": "1.0.0"
+  },
+  "owner": {
+    "name": "Owner",
+    "number": "5218111234568",
+    "extra": [],
+    "email": "owner@example.com",
+    "location": "Argentina"
+  },
+  "pairing": {
+    "mode": "code",
+    "number": "5218111234567"
+  },
+  "prefix": ["#"],
+  "logLevel": "warn",
+  "pluginsDir": "plugins",
+  "dbPath": "takashi-state.sqlite",
+  "features": {
+    "autoRead": true,
+    "history": true
+  }
+}
+```
+
+Cambia solamente esto:
+
+| Cambia esto | Por esto |
+| --- | --- |
+| `bot.number` | El número de WhatsApp del bot |
+| `pairing.number` | **El mismo** número del bot otra vez |
+| `owner.number` | **Tu** número de WhatsApp (el dueño) |
+| `owner.name` | Tu nombre (aparece en la tarjeta de contacto de `#owner`) |
+| `bot.name` | El nombre del bot, si quieres cambiarlo |
+
+Reglas para los números de teléfono:
+
+- Escribe primero el código de país. Ejemplo Argentina: `54` + número.
+- **Sin** signo `+`, **sin** espacios, **sin** guiones.
+- Correcto: `5491112345678`
+- Incorrecto: `+54 911-6443-1320`
+
+Deja todo lo demás igual. No borres comas ni corchetes: si el JSON queda mal, el bot se negará a arrancar y mostrará `CONFIG-ERROR`. Eso significa: revisa `takashi.json` de nuevo.
+
+**Mantén `takashi.json` en privado.** Contiene tus números de teléfono. Nunca lo subas a un sitio público.
+
+---
+
+## Paso 4 — Iniciar el bot
+
+Siguiendo dentro de la carpeta, ejecuta:
+
+```sh
+./takashi-bot
+```
+
+Deja esta terminal abierta. El bot ahora espera ser vinculado a WhatsApp.
+
+---
+
+## Paso 5 — Vincular WhatsApp (código de emparejamiento)
+
+1. El bot imprime un **código de vinculación** en la terminal.
+2. En el teléfono con el **número del bot**, abre WhatsApp.
+3. Ve a **Ajustes → Dispositivos vinculados → Vincular un dispositivo**.
+4. Elige **Vincular con número de teléfono**.
+5. Escribe el código de la terminal.
+
+Espera unos segundos. Cuando conecte, el bot está activo. Solo se vincula **una vez**: el acceso se guarda en `takashi-state.sqlite`, así que la próxima vez arranca solo.
+
+**Protege `takashi-state.sqlite` como una contraseña.** Quien tenga ese archivo puede hacerse pasar por tu bot. Nunca lo compartas.
+
+---
+
+## Paso 6 — Probarlo
+
+Desde **tu propio número** (el del dueño), envía al bot:
+
+```text
+#ping
+```
+
+Debe responder con su tiempo de respuesta. Luego prueba:
+
+```text
+#menu
+```
+
+Deberías recibir el menú con la imagen en español. Si ambos funcionan, ¡listo! 🎉
+
+Los comandos empiezan con `#` en esta versión. Algunos para probar:
+
+| Comando | Qué hace |
+| --- | --- |
+| `#ping` | Comprueba que el bot responde y sus estadísticas |
+| `#menu` | Muestra el menú por categorías |
+| `#allmenu` | Muestra todos los comandos en un solo mensaje |
+| `#owner` | Envía la tarjeta de contacto del dueño |
+| `#ttdl <enlace>` | Descarga video/foto de TikTok sin marca de agua + MP3 |
+| `#play <canción>` | Busca en YouTube y envía el audio |
+| `#yta <enlace>` | Descarga audio de YouTube |
+| `#ytv <enlace>` | Descarga video de YouTube |
+| `#s` | Responde a una imagen/GIF/video corto para hacer un sticker |
+| `#groupinfo` | Muestra información del grupo (dentro de un grupo) |
+
+Escribe `#menu <comando>` para ver la ayuda de un comando, por ejemplo `#menu ping`.
+
+---
+
+## Agregar o quitar plugins
+
+Los plugins son los archivos `.js` dentro de `plugins/`.
+
+- **Agregar:** copia el archivo `.js` a `plugins/`. El bot lo detecta en unos 2 segundos, sin reiniciar.
+- **Quitar:** borra el archivo de `plugins/` o cámbiale el nombre para que no termine en `.js`.
+- **Modificar:** edita el archivo y guárdalo. El bot lo recarga automáticamente.
+
+⚠️ **Instala únicamente plugins de personas en las que confíes por completo.** Un plugin corre dentro del bot con permisos totales: puede leer tu configuración y ejecutar comandos en tu servidor. Un plugin malicioso puede tomar el control del bot y de la máquina. Ante la duda, no lo instales.
+
+---
+
+## Mantener el bot siempre activo (systemd, opcional)
+
+Si cierras la terminal, el bot se detiene. En un servidor usa systemd para que corra siempre y se reinicie solo.
+
+1. Coloca la carpeta en `/opt/takashi`.
+2. Crea `/etc/systemd/system/takashi.service`:
+
+```ini
+[Unit]
+Description=Jane Doe Assistant (WhatsApp bot)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/takashi
+ExecStart=/opt/takashi/takashi-bot
+Restart=on-failure
+RestartSec=3
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target
+```
+
+3. Actívalo:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now takashi
+```
+
+4. Revisa el estado y los registros:
+
+```sh
+systemctl status takashi
+journalctl -u takashi -f
+```
+
+Vincula el bot una vez en primer plano (pasos 4–5) **antes** de usar systemd, para poder ver el código de vinculación.
+
+Nunca ejecutes dos copias del bot con el mismo acceso al mismo tiempo: WhatsApp puede desvincular la sesión.
+
+---
+
+## Actualizar
+
+1. Descarga el nuevo `takashi-bot`.
+2. Detén el bot (`Ctrl+C` o `sudo systemctl stop takashi`).
+3. Reemplaza el archivo `takashi-bot`. Tu `takashi.json`, la sesión y los plugins no se tocan.
+4. Vuelve a iniciarlo.
+
+Para volver a la versión anterior, solo coloca de nuevo el binario viejo. Es buena idea guardar copias de seguridad de `takashi-bot`, `takashi.json`, `takashi-state.sqlite` y `plugins/`.
+
+---
+
+## Solución de problemas
+
+**"Permission denied" al iniciar** — Te saltaste el paso 2. Ejecuta `chmod +x takashi-bot`.
+
+**`CONFIG-ERROR` al arrancar** — `takashi.json` está mal formado. Causas comunes: falta una coma, falta un corchete o se borraron comillas. Compáralo con `takashi.example.json` o empieza desde una copia nueva.
+
+**El código de vinculación no funciona** — Comprueba que `bot.number` y `pairing.number` sean **el mismo** número, en formato internacional, sin `+`, espacios ni guiones. Reinicia el bot para obtener un código nuevo y escríbelo rápido: los códigos caducan.
+
+**El bot arranca pero no responde a `#ping`**
+
+- ¿La terminal o el servicio systemd sigue activo?
+- ¿Terminó la vinculación? Mira la salida de la terminal después del paso 5.
+- ¿Le estás escribiendo al número del bot y no al tuyo?
+- ¿Está en modo privado (self)? El dueño puede cambiarlo con `#public`.
+
+**"No such file or directory" o error de biblioteca faltante** — Falta una biblioteca del sistema. Instala las del apartado "Requisitos". También verifica que estés en Linux x86\_64: este binario no corre en ARM ni en Windows.
+
+**Los stickers de video solo envían una miniatura** — Los stickers animados de video necesitan el programa `ffmpeg-takashi` y `img2webp`/`cwebp`/`gif2webp`/`dwebp`/`cjpeg`/`djpeg`. Sin ellos, los stickers de imagen y GIF siguen funcionando; solo el video cae a la miniatura. Es normal.
+
+**Fallan las descargas de TikTok/YouTube** — Usan acceso no oficial y pueden dejar de funcionar si esos sitios cambian algo. Inténtalo más tarde y con otro enlace. Algunos videos (privados, con restricción de edad, en vivo o muy largos) no se pueden descargar.
+
+**El bot fue desvinculado** — Si WhatsApp quita el dispositivo, detén el bot, borra `takashi-state.sqlite`, inícialo y vuelve a vincular (paso 5). Borrar ese archivo significa un acceso nuevo: hazlo solo cuando realmente necesites volver a vincular.
+
+---
+
+## Limitaciones honestas
+
+- El acceso a WhatsApp y YouTube es no oficial: puede cambiar o dejar de funcionar en cualquier momento.
+- Los plugins son código de confianza con permisos totales (ver la advertencia más arriba).
+- Los stickers animados de video requieren las herramientas de conversión WebP indicadas.
+
+---
+
+## Licencia
+
+Takashi se publica bajo la Licencia MIT. Consulta el archivo `LICENSE` para el texto completo.
+
+Los componentes de terceros conservan sus propias licencias: MBJS/libmochiberry de Afrizal "Gryzzlay" y los colaboradores de Mochi-Berry, y zapo-js para la biblioteca del protocolo de WhatsApp.
+
+---
+
+## Comandos incluidos (traducidos)
+
+- **General:** `#menu`, `#help`, `#allmenu`
+- **Información:** `#ping`, `#speed`, `#owner`, `#creator`
+- **Grupo:** `#welcome`, `#goodbye`, `#antilink`, `#kick`, `#promote`, `#demote`, `#add`, `#groupinfo`, `#ginfo`
+- **Descargas:** `#ttdl`, `#tiktok`, `#tt`, `#yta`, `#ytmp3`, `#ytv`, `#ytmp4`, `#play`, `#ytplay`, `#ytsearch`
+- **Stickers:** `#s`, `#sticker`
+- **Dueño (ocultos):** `#self`, `#public`, `#gconly`, `#pconly`, `#mode`, `$ <comando>`

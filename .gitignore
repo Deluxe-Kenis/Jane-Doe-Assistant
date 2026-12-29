@@ -1,0 +1,5 @@
+takashi.json
+takashi-state.sqlite*
+*.sqlite
+*.sqlite-*
+session/

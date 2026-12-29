@@ -1,0 +1,28 @@
+{
+  "bot": {
+    "name": "Jane Doe Assistant",
+    "number": "5218111234567",
+    "version": "1.0.0"
+  },
+  "owner": {
+    "name": "Nombre del Dueño",
+    "number": "5218111234568",
+    "extra": [],
+    "email": "owner@example.com",
+    "location": "Ciudad, País"
+  },
+  "pairing": {
+    "mode": "code",
+    "number": "5218111234567"
+  },
+  "prefix": [
+    "#"
+  ],
+  "logLevel": "warn",
+  "pluginsDir": "plugins",
+  "dbPath": "takashi-state.sqlite",
+  "features": {
+    "autoRead": true,
+    "history": true
+  }
+}
