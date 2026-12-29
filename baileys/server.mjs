@@ -779,13 +779,31 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
     return rawSend(chat, payload, {});
   }
 
-  async function sendAlbum(chat, items, opts = {}) {
-    const list = Array.isArray(items) ? items : [];
+  function prepareAlbumPayload(item) {
+    if (!item || typeof item !== "object") return null;
+    const type = String(item.type || "").toLowerCase();
+    if (type === "video") {
+      const md = resolveMediaData(item.media);
+      const payload = { video: md.buffer, mimetype: item.mimetype || md.mime || "video/mp4" };
+      if (item.jpegThumbnail) payload.jpegThumbnail = toBytes(item.jpegThumbnail);
+      if (item.caption != null) payload.caption = String(item.caption);
+      return { kind: "video", payload };
+    }
+    if (type === "image" || !type) {
+      const md = resolveMediaData(item.media);
+      const payload = { image: md.buffer, mimetype: item.mimetype || md.mime || sniffMime(md.buffer) || "image/jpeg" };
+      if (item.caption != null) payload.caption = String(item.caption);
+      return { kind: "image", payload };
+    }
+    return null;
+  }
+
+  async function sendAlbumSequential(chat, list, caption) {
     let sent = 0;
     let failed = 0;
     for (let i = 0; i < list.length; i++) {
       const item = { ...(list[i] || {}) };
-      if (i === 0 && opts.caption) item.caption = opts.caption;
+      if (i === 0 && caption) item.caption = caption;
       try {
         await sendContent(chat, item);
         sent++;
@@ -795,6 +813,60 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
       }
     }
     return { sent, failed };
+  }
+
+  async function sendAlbum(chat, items, opts = {}) {
+    const list = Array.isArray(items) ? items : [];
+    if (!list.length) return { sent: 0, failed: 0 };
+    if (list.length < 2 || !sock) return sendAlbumSequential(chat, list, opts.caption);
+    const prepared = [];
+    for (const it of list) {
+      try {
+        const p = prepareAlbumPayload(it);
+        if (!p) return sendAlbumSequential(chat, list, opts.caption);
+        prepared.push(p);
+      } catch (e) {
+        log("ALBUM-PREP-ERROR:" + (e?.message || e));
+        return sendAlbumSequential(chat, list, opts.caption);
+      }
+    }
+    try {
+      // Baileys 7: mensaje contenedor de álbum + hijos asociados con MEDIA_ALBUM.
+      const albumMsg = await sock.sendMessage(chat, {
+        album: {
+          expectedImageCount: prepared.filter((p) => p.kind === "image").length,
+          expectedVideoCount: prepared.filter((p) => p.kind === "video").length
+        }
+      }, {});
+      const parent = albumMsg?.key || albumMsg;
+      if (!parent || typeof parent !== "object") throw new Error("respuesta de álbum sin key");
+      let sent = 0;
+      let failed = 0;
+      for (let i = 0; i < prepared.length; i++) {
+        const payload = { ...prepared[i].payload };
+        if (i === 0 && opts.caption && payload.caption == null) payload.caption = String(opts.caption);
+        payload.association = { type: "MEDIA_ALBUM", parent };
+        try {
+          await rawSend(chat, payload, {});
+          sent++;
+        } catch (e) {
+          log("ALBUM-CHILD-ERROR:" + (e?.message || e));
+          try {
+            const solo = { ...payload };
+            delete solo.association;
+            await rawSend(chat, solo, {});
+            sent++;
+          } catch (e2) {
+            failed++;
+            log("ALBUM-CHILD-FALLBACK-ERROR:" + (e2?.message || e2));
+          }
+        }
+      }
+      return { sent, failed };
+    } catch (e) {
+      log("ALBUM-FALLBACK:" + (e?.message || e));
+      return sendAlbumSequential(chat, list, opts.caption);
+    }
   }
 
   async function sendContact(chat, info = {}) {

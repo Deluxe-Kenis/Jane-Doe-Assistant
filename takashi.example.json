@@ -40,6 +40,9 @@
     "limit": 3,
     "action": "kick"
   },
+  "pinterest": {
+    "albumCount": 6
+  },
   "subbots": {
     "max": 10,
     "maxReconnectAttempts": 12,

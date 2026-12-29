@@ -135,6 +135,12 @@ Sistema de moderación para grupos; los datos se guardan por grupo y miembro en 
 
 `action: "kick"` expulsa al llegar al límite; podés poner `"none"` para solo avisar sin expulsar.
 
+## Pinterest (búsqueda y descarga en álbum)
+
+- `#pinterest <búsqueda>` (o `#pin <búsqueda>`): consulta Pinterest y envía hasta **6 imágenes** juntas en un **álbum** de WhatsApp (configurable con `pinterest.albumCount`, de 2 a 10). Así no se mandan varios mensajes sueltos.
+- `#pinterest <enlace>` o `#pindl <enlace>`: descarga la imagen del pin (acepta URLs `pinterest.com/pin/...`, con slug `...--123...` y enlaces cortos `pin.it`). Si el pin es un video, envía su miniatura.
+- En subbots respeta la política y límites de descargas (`subbots.downloadPolicy` / `subbots.downloads`).
+
 > Las instrucciones antiguas basadas en `takashi-bot` se conservan más abajo como referencia histórica del host anterior.
 
 ---
@@ -314,7 +320,9 @@ Los comandos empiezan con `#` en esta versión. Algunos para probar:
 | `#subbots` / `#subbot` | Panel y administración de subbots (solo dueño) |
 | `#autodownload` / `#autosticker` / `#autoia` | Automatizaciones por chat (en grupos: admin; en privado: dueño) |
 | `#warn` / `#warns` / `#unwarn` | Advertencias para miembros del grupo |
-| `#waifu` / `#animefoto` | Imagen aleatoria de anime con botón **⏭️ Siguiente** (`#menu anime` también muestra una imagen aleatoria con ese botón) |
+| `#waifu` / `#neko` / `#loli` / `#tomboy` / `#femboy` / `#animefoto` | Imágenes aleatorias de anime por categoría con botón **⏭️ Siguiente** (`#menu anime` también muestra una imagen aleatoria con ese botón) |
+| `#pinterest <búsqueda>` | Busca imágenes en Pinterest y las envía juntas en un **álbum** (sin spam de mensajes) |
+| `#pinterest <enlace>` / `#pindl <enlace>` | Descarga la imagen de un pin de Pinterest (también acepta enlaces `pin.it`) |
 | `#groupinfo` | Muestra información del grupo (dentro de un grupo) |
 
 Escribe `#menu <comando>` para ver la ayuda de un comando, por ejemplo `#menu ping`.

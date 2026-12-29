@@ -260,25 +260,38 @@ async function cmdJkEp(ctx, input) {
   await m.reply(lines.join("\n"));
 }
 
-async function cmdAnimeImage(ctx) {
+const ANIME_IMG_CMDS = {
+  waifu: { category: "waifu", label: "Waifu", next: "waifu" },
+  neko: { category: "neko", label: "Neko", next: "neko" },
+  loli: { category: "loli", label: "Loli", next: "loli" },
+  tomboy: { category: "tomboy", label: "Tomboy", next: "tomboy" },
+  femboy: { category: "femboy", label: "Femboy", next: "femboy" },
+  animefoto: { category: "random", label: "Anime aleatorio", next: "animefoto" },
+  imganime: { category: "random", label: "Anime aleatorio", next: "animefoto" },
+  randomanime: { category: "random", label: "Anime aleatorio", next: "animefoto" },
+  randomwaifu: { category: "waifu", label: "Waifu", next: "waifu" }
+};
+
+async function cmdAnimeImage(ctx, spec) {
   const { m, fetch, signal, usedPrefix, config } = ctx;
   const prefix = usedPrefix || "#";
-  const img = await fetchRandomAnimeImage(fetch, signal);
+  const info = spec || ANIME_IMG_CMDS.animefoto;
+  const img = await fetchRandomAnimeImage(fetch, signal, { category: info.category });
   const caption = [
-    "*🌸 Imagen aleatoria de anime*",
+    "*🌸 Imagen aleatoria · " + info.label + "*",
     img.artist ? "_Artista:_ " + img.artist : "",
     img.source ? "_Fuente:_ " + img.source : "",
     "",
     "Toca *⏭️ Siguiente* para ver otra."
   ].filter((x) => x !== "").join("\n");
   const buttons = [
-    { type: "quick_reply", display_text: "⏭️ Siguiente", id: prefix + "animefoto" },
+    { type: "quick_reply", display_text: "⏭️ Siguiente", id: prefix + info.next },
     { type: "quick_reply", display_text: "📋 Menú anime", id: prefix + "menu anime" }
   ];
   try {
     await m.buttons({
       media: img.bytes,
-      title: "Anime aleatorio",
+      title: info.label,
       subtitle: img.source ? "Imagen de " + img.source : "",
       footer: config?.bot?.name || "Jane Doe Assistant",
       body: caption,
@@ -290,25 +303,25 @@ async function cmdAnimeImage(ctx) {
       type: "image",
       media: img.bytes,
       mimetype: img.mime || "image/png",
-      caption: caption + "\n\n_Otra:_ `" + prefix + "animefoto`"
+      caption: caption + "\n\n_Otra:_ `" + prefix + info.next + "`"
     });
   }
 }
 
 export default {
   name: "anime",
-  commands: ["anime", "animeinfo", "animeeps", "animeep", "animelatest", "jkanime", "jkep", "waifu", "animefoto"],
+  commands: ["anime", "animeinfo", "animeeps", "animeep", "animelatest", "jkanime", "jkep", "waifu", "neko", "loli", "tomboy", "femboy", "animefoto"],
   aliases: ["animesearch", "animever", "animeepisodios", "animelatino", "jks", "jke", "imganime", "randomanime", "randomwaifu"],
   category: "anime",
   description: "Búsqueda, información, episodios, descargas e imágenes aleatorias de anime (AnimeAV1 y JKAnime)",
-  usage: "anime <nombre> | animeinfo <slug> | animeeps <slug> [pág] | animeep <slug> <ep> | animelatest | jkanime <nombre> | jkep <slug> <ep> | waifu | animefoto",
+  usage: "anime <nombre> | animeinfo <slug> | animeeps <slug> [pág] | animeep <slug> <ep> | animelatest | jkanime <nombre> | jkep <slug> <ep> | waifu | neko | loli | tomboy | femboy | animefoto",
   cooldownMs: 2500,
   timeoutMs: 90000,
   async run(ctx) {
     const cmd = String(ctx.m.command || "").toLowerCase();
     const input = String(ctx.args ?? (Array.isArray(ctx.argv) ? ctx.argv.join(" ") : "")).trim();
     try {
-      if (["waifu", "animefoto", "imganime", "randomanime", "randomwaifu"].includes(cmd)) return await cmdAnimeImage(ctx);
+      if (ANIME_IMG_CMDS[cmd]) return await cmdAnimeImage(ctx, ANIME_IMG_CMDS[cmd]);
       if (cmd === "anime" || cmd === "animesearch" || cmd === "buscanime") return await cmdAnimeSearch(ctx, input);
       if (cmd === "animeinfo" || cmd === "animever") return await cmdAnimeInfo(ctx, input);
       if (cmd === "animeeps" || cmd === "animeepisodios") return await cmdAnimeEps(ctx, input);
