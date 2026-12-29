@@ -322,16 +322,12 @@ export default {
         "*Link directo:*",
         result.url
       ].join("\n");
-      // El link va siempre en un mensaje de texto normal primero.
       const buttons = [
         { type: "quick_reply", display_text: "⬆️ Subir otro", id: prefix + "upload" },
         { type: "quick_reply", display_text: "📋 Menú", id: prefix + "menu" },
         { type: "quick_reply", display_text: "👑 Dueño", id: prefix + "owner" }
       ];
       const baseDir = ctx.config?.baseDir || ".";
-      // Texto primero: si el host se cuelga generando el thumbnail
-      // de la imagen, el link ya llegó igual.
-      await m.reply(body);
       let banner = null;
       try {
         await getBannerPath(baseDir, signal);
@@ -350,31 +346,19 @@ export default {
         console.log("BANNER-STAT-ERROR:" + (banner || "") + " " + e.message);
       }
       const card = {
+        ...(banner ? { media: banner } : {}),
         title: "Kadokun Cloud",
         footer: ctx.config?.bot?.name || "Jane Doe Assistant",
-        body: "*⌜ Kadokun Cloud · Link listo ⌟*\n\nSubida completada. El link está en el mensaje anterior.",
+        body,
         buttons
       };
       console.log("UPLOAD-BUTTONS-START:media=" + (banner || "none"));
       try {
-        await Promise.race([
-          m.buttons(banner ? { media: banner, ...card } : card),
-          sleep(20000).then(() => { throw new Error("m.buttons no respondió en 20 s"); })
-        ]);
+        await m.buttons(card);
         console.log("UPLOAD-BUTTONS-OK");
       } catch (e) {
         console.log("UPLOAD-BUTTONS-ERROR:" + e.message);
-        if (banner) {
-          try {
-            await Promise.race([
-              m.buttons(card),
-              sleep(15000).then(() => { throw new Error("m.buttons sin imagen no respondió en 15 s"); })
-            ]);
-            console.log("UPLOAD-BUTTONS-OK-NOMEDIA");
-          } catch (e2) {
-            console.log("UPLOAD-BUTTONS-NOMEDIA-ERROR:" + e2.message);
-          }
-        }
+        await m.reply(body);
       }
     } catch (e) {
       if (signal?.aborted) throw e;
