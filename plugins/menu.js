@@ -422,6 +422,124 @@ function glassPanel(cv, glassBg, x, y, w, h, r, opts = {}) {
   if (h > 24) cv.hline(x + r, x + w - r, y + 3, [255, 255, 255], 0.6);
 }
 
+// ---------- Fuente vectorial bold estilo iOS (trazos redondeados con antialiasing) ----------
+function _arc(cx, cy, rx, ry, a0, a1, steps = 24) {
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const a = (a0 + (a1 - a0) * i / steps) * Math.PI / 180;
+    pts.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
+  }
+  return pts;
+}
+function _cat() {
+  const out = [];
+  for (const a of arguments) for (const p of a) out.push(p);
+  return out;
+}
+const VFONT = (() => {
+  const g = {};
+  g.A = [[[0, 6], [2, 0], [4, 6]], [[0.75, 4.1], [3.25, 4.1]]];
+  g.B = [
+    [[0, 6], [0, 0]],
+    _cat([[0, 0], [1.9, 0]], _arc(1.9, 1.5, 1.5, 1.5, -90, 90, 14), [[0, 3]]),
+    _cat([[0, 3], [2.1, 3]], _arc(2.1, 4.5, 1.7, 1.5, -90, 90, 14), [[0, 6]])
+  ];
+  g.C = [_arc(2.3, 3, 2.3, 2.6, 50, 310, 28)];
+  g.D = [_cat([[0, 6], [0, 0], [1.5, 0]], _arc(1.5, 3, 2.5, 3, -90, 90, 22), [[0, 6]])];
+  g.E = [[[4, 0], [0, 0], [0, 6], [4, 6]], [[0, 3], [3.1, 3]]];
+  g.F = [[[4, 0], [0, 0], [0, 6]], [[0, 3], [3.1, 3]]];
+  g.G = [_cat(_arc(2.3, 3, 2.3, 2.6, 45, 405, 32)), [[2.5, 3], [4.6, 3]]];
+  g.H = [[[0, 0], [0, 6]], [[4, 0], [4, 6]], [[0, 3], [4, 3]]];
+  g.I = [[[2, 0], [2, 6]]];
+  g.J = [_cat([[3.5, 0], [3.5, 4.0]], _arc(2.0, 4.0, 1.5, 1.8, 0, 180, 18))];
+  g.K = [[[0, 0], [0, 6]], [[4, 0], [0.7, 3.1]], [[1.5, 2.5], [4, 6]]];
+  g.L = [[[0, 0], [0, 6], [3.8, 6]]];
+  g.M = [[[0, 6], [0, 0], [2, 3.3], [4, 0], [4, 6]]];
+  g.N = [[[0, 6], [0, 0], [4, 6], [4, 0]]];
+  g.O = [_arc(2, 3, 2, 2.6, 0, 360, 36)];
+  g.P = [_cat([[0, 6], [0, 0], [2.2, 0]], _arc(2.2, 1.7, 1.6, 1.7, -90, 90, 16), [[0, 3.4]])];
+  g.Q = [_arc(2, 3, 2, 2.6, 0, 360, 36), [[2.8, 4.2], [4.2, 6.2]]];
+  g.R = [
+    _cat([[0, 6], [0, 0], [2.2, 0]], _arc(2.2, 1.7, 1.6, 1.7, -90, 90, 16), [[0, 3.4]]),
+    [[2.1, 3.4], [4.1, 6]]
+  ];
+  g.S = [[[3.5, 1.15], [3.15, 0.45], [2.3, 0.15], [1.4, 0.35], [0.75, 0.95], [0.85, 1.75], [1.6, 2.4], [2.7, 2.95], [3.35, 3.55], [3.55, 4.35], [3.05, 5.25], [2.1, 5.75], [1.2, 5.6], [0.5, 4.95]]];
+  g.T = [[[2, 0], [2, 6]], [[0.2, 0], [3.8, 0]]];
+  g.U = [_cat([[0, 0], [0, 4.0]], _arc(2, 4.0, 2, 1.8, 180, 0, 18), [[4, 0]])];
+  g.V = [[[0, 0], [2, 6], [4, 0]]];
+  g.W = [[[0, 0], [1.0, 6], [2.1, 2.6], [3.1, 6], [4.1, 0]]];
+  g.X = [[[0, 0], [4, 6]], [[4, 0], [0, 6]]];
+  g.Y = [[[0, 0], [2, 3], [4, 0]], [[2, 3], [2, 6]]];
+  g.Z = [[[0.2, 0], [3.8, 0], [0.2, 6], [3.8, 6]]];
+  g["0"] = [_arc(2, 3, 1.9, 2.6, 0, 360, 36)];
+  g["1"] = [[[1.1, 1.4], [2.2, 0.2], [2.2, 6]]];
+  g["2"] = [[[0.4, 1.6], [0.8, 0.6], [1.8, 0.15], [2.9, 0.4], [3.45, 1.4], [3.0, 2.6], [1.6, 4.0], [0.3, 6], [3.8, 6]]];
+  g["3"] = [[[0.6, 0.8], [1.6, 0.15], [2.8, 0.25], [3.4, 1.25], [3.0, 2.35], [1.6, 2.95], [2.95, 3.2], [3.55, 4.25], [3.15, 5.4], [2.0, 5.9], [0.8, 5.6], [0.35, 4.75]]];
+  g["4"] = [[[3.0, 0.1], [0.3, 4.2], [4.0, 4.2]], [[3.0, 0.1], [3.0, 6]]];
+  g["5"] = [[[3.55, 0.3], [0.9, 0.3], [0.65, 2.85], [1.65, 2.45], [2.85, 2.55], [3.5, 3.55], [3.35, 4.85], [2.55, 5.7], [1.35, 5.8], [0.5, 5.2]]];
+  g["6"] = [[[3.3, 0.8], [2.4, 0.25], [1.35, 0.55], [0.6, 1.75], [0.35, 3.4], [0.6, 4.9], [1.45, 5.75], [2.6, 5.75], [3.45, 4.85], [3.55, 3.6], [2.85, 2.7], [1.7, 2.55], [0.75, 3.05], [0.4, 3.9]]];
+  g["7"] = [[[0.35, 0.35], [3.75, 0.35], [2.55, 2.9], [1.85, 6]]];
+  g["8"] = [_arc(2, 1.55, 1.45, 1.4, 0, 360, 26), _arc(2, 4.35, 1.75, 1.55, 0, 360, 28)];
+  g["9"] = [[[0.7, 5.25], [1.6, 5.75], [2.65, 5.45], [3.4, 4.25], [3.65, 2.6], [3.4, 1.1], [2.55, 0.25], [1.4, 0.25], [0.55, 1.15], [0.45, 2.4], [1.15, 3.3], [2.3, 3.45], [3.25, 2.95], [3.6, 2.1]]];
+  return g;
+})();
+const VADV = { I: 3.0, "1": 3.6, " ": 3.0, M: 5.0, W: 5.0 };
+
+function capsuleAA(cv, x0, y0, x1, y1, r, c, a = 1) {
+  const minX = Math.max(0, Math.floor(Math.min(x0, x1) - r - 1));
+  const maxX = Math.min(cv.w - 1, Math.ceil(Math.max(x0, x1) + r + 1));
+  const minY = Math.max(0, Math.floor(Math.min(y0, y1) - r - 1));
+  const maxY = Math.min(cv.h - 1, Math.ceil(Math.max(y0, y1) + r + 1));
+  const dx = x1 - x0, dy = y1 - y0;
+  const len2 = dx * dx + dy * dy;
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      let t = len2 > 0 ? ((x - x0) * dx + (y - y0) * dy) / len2 : 0;
+      if (t < 0) t = 0; else if (t > 1) t = 1;
+      const px = x0 + t * dx, py = y0 + t * dy;
+      const ddx = x - px, ddy = y - py;
+      const dist = Math.sqrt(ddx * ddx + ddy * ddy);
+      const cov = r + 0.55 - dist;
+      if (cov > 0) cv.set(x, y, c, a * Math.min(1, cov));
+    }
+  }
+}
+
+function vectorTextWidth(text, size) {
+  const t = cleanText(text);
+  const unit = size / 6;
+  let units = 0;
+  for (const ch of t) units += (VADV[ch] ?? (ch === " " ? 3.0 : 5.2));
+  return Math.max(0, units * unit - unit);
+}
+
+function drawVectorText(cv, text, x, y, size, color, opts = {}) {
+  const t = cleanText(text);
+  const unit = size / 6;
+  const radius = size * 0.08;
+  const cy0 = y + radius;
+  let cx = x + radius;
+  for (const ch of t) {
+    const adv = VADV[ch] ?? (ch === " " ? 3.0 : 5.2);
+    if (ch !== " ") {
+      const paths = VFONT[ch];
+      if (paths) {
+        for (const path of paths) {
+          for (let i = 0; i < path.length - 1; i++) {
+            const a = path[i], b = path[i + 1];
+            capsuleAA(cv, cx + a[0] * unit, cy0 + a[1] * unit, cx + b[0] * unit, cy0 + b[1] * unit, radius, color, opts.alpha ?? 1);
+          }
+          if (path.length === 1) {
+            capsuleAA(cv, cx + path[0][0] * unit, cy0 + path[0][1] * unit, cx + path[0][0] * unit, cy0 + path[0][1] * unit, radius, color, opts.alpha ?? 1);
+          }
+        }
+      }
+    }
+    cx += adv * unit;
+  }
+  return Math.round(cx - unit + radius);
+}
+
 function drawMenuCanvas(data) {
   const W = 960, H = 540;
   const C = {
@@ -485,17 +603,19 @@ function drawMenuCanvas(data) {
   // Tarjeta principal
   glassPanel(cv, glassBg, 40, 88, 880, 242, 30, { alpha: 0.44 });
   const iconMap = { general: iconSpark, info: iconGlobe, owner: iconBolt, group: iconBars, download: iconSpark, maker: iconChip };
-  (iconMap[data.tag] || iconSpark)(cv, 72, 122, 9, accent);
-  cv.text("MENU DE", 94, 108, 4, C.ink);
-  cv.text(data.caption.toUpperCase(), 280, 116, 2, C.dim);
+  (iconMap[data.tag] || iconSpark)(cv, 70, 120, 8, accent);
+  const hdrEnd = drawVectorText(cv, "MENÚ DE", 92, 103, 25, C.ink);
+  cv.text(data.caption.toUpperCase(), hdrEnd + 16, 114, 2, C.dim);
 
-  // Título de categoría
+  // Título de categoría (vectorial bold estilo iOS)
   const title = cleanText(data.title);
-  const titleScale = title.length > 10 ? 7 : title.length > 8 ? 8 : 9;
-  cv.text(title, 72, 154, titleScale, C.ink);
-  const titleW = cv.textWidth(title, titleScale);
-  cv.roundRect(72, 218, Math.min(120, titleW), 6, 3, accent, 0.9);
-  cv.roundRect(72 + Math.min(120, titleW) + 8, 218, 42, 6, 3, accent, 0.35);
+  const titleSize = Math.min(62, Math.floor(500 / ((title.length * 5.2 - 1) / 6)));
+  const titleEnd = drawVectorText(cv, title, 72, 146, titleSize, C.ink);
+  const titleW = titleEnd - 72;
+  const titleBottom = 146 + titleSize * 1.16;
+  const barY = Math.round(Math.min(220, titleBottom + 8));
+  cv.roundRect(72, barY, Math.min(120, titleW), 6, 3, accent, 0.9);
+  cv.roundRect(72 + Math.min(120, titleW) + 8, barY, 42, 6, 3, accent, 0.35);
 
   // Descripción
   const desc = cleanText(data.description);
