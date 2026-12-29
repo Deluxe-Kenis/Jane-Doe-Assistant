@@ -221,7 +221,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/takashi
-ExecStart=/opt/takashi/takashi-bot
+ExecStart=/usr/bin/node /opt/takashi/index.js
 Restart=on-failure
 RestartSec=3
 MemoryMax=256M
@@ -247,6 +247,16 @@ journalctl -u takashi -f
 Vincula el bot una vez en primer plano (pasos 4–5) **antes** de usar systemd, para poder ver el código de vinculación.
 
 Nunca ejecutes dos copias del bot con el mismo acceso al mismo tiempo: WhatsApp puede desvincular la sesión.
+
+## Sin reiniciar desde el servidor
+
+Con `node index.js` (o `npm start`) el proceso de Node se queda vivo como superproceso:
+
+- **Plugins nuevos o modificados** en `plugins/` se detectan en ~3 segundos y `takashi-bot` se relanza solo. No tienes que entrar al servidor ni hacer `systemctl restart`.
+- **`#update`** reemplaza el binario y pide reinicio con código 3; el superproceso lo relanza automáticamente en ~1 segundo.
+- Si el binario falla, el superproceso lo reintenta hasta 3 veces antes de detenerse.
+
+Solo despliega la carpeta desde GitHub (incluyendo `plugins/` y `index.js`) y todo se aplica solo.
 
 ---
 
