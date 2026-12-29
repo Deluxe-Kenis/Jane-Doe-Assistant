@@ -335,7 +335,8 @@ Los componentes de terceros conservan sus propias licencias: MBJS/libmochiberry 
 - **General:** `#menu`, `#help`, `#allmenu`, `#upload`, `#subir`
 - **Información:** `#ping`, `#speed`, `#goalcmd`, `#owner`, `#creator`
 - **Grupo:** `#welcome`, `#goodbye`, `#antilink`, `#kick`, `#promote`, `#demote`, `#add`, `#groupinfo`, `#ginfo`
-- **Descargas:** `#ttdl`, `#tiktok`, `#tt`, `#yta`, `#ytmp3`, `#ytv`, `#ytmp4`, `#play`, `#ytplay`, `#ytsearch`
+- **Descargas:** `#ttdl`, `#tiktok`, `#tt`, `#yta`, `#ytmp3`, `#ytv`, `#ytmp4`, `#play`, `#ytplay`, `#ytsearch`, `#wall` / `#wallpaper` (fondos 1080p)
+- **Herramientas:** `#google` / `#buscar`, `#wiki`, `#imdb`, `#letra`, `#ssweb` / `#ss`, `#translate` / `#tr`, `#qr`, `#shorturl` / `#short`, `#tempmail`, `#inbox`, `#ai` / `#ia`, `#img` / `#imagen`
 - **Stickers:** `#s`, `#sticker`
 - **Dueño:** `#update` (con botones de confirmar/omitir)
 - **Dueño (ocultos):** `#self`, `#public`, `#gconly`, `#pconly`, `#mode`, `$ <comando>`
