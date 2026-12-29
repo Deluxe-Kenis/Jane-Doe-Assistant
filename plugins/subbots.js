@@ -6,6 +6,7 @@ const STATUS_LABEL = {
   disabled: "⚪ Detenido",
   stopped: "⚪ Detenido",
   logged_out: "🔴 Sesión cerrada (reparar)",
+  needs_pairing: "🔴 Sesión eliminada (revincular)",
   replaced: "🔴 Reemplazado por otra instancia",
   error: "❌ Error"
 };
@@ -17,6 +18,7 @@ const STATUS_ICON = {
   disabled: "⚪",
   stopped: "⚪",
   logged_out: "🔴",
+  needs_pairing: "🔴",
   replaced: "🔴",
   error: "❌"
 };
@@ -39,6 +41,15 @@ function fmtAge(ms) {
   if (!ms) return "";
   const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
   return s < 60 ? "hace " + s + " s" : "hace " + Math.floor(s / 60) + " min";
+}
+function fmtDuration(ms) {
+  const s = Math.max(0, Math.round(Number(ms || 0) / 1000));
+  if (s < 60) return s + " s";
+  const m = Math.round(s / 60);
+  if (m < 60) return m + " min";
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return h + " h" + (rem ? " " + rem + " min" : "");
 }
 function clean(s) {
   return String(s ?? "").replace(/`/g, "'").trim();
@@ -141,6 +152,9 @@ async function showSub(ctx, api, rec, prefix) {
     "*Última desconexión:* " + fmtDate(rec.lastDisconnectedAt),
     "*Intentos de reconexión:* " + (rec.reconnectAttempts || 0)
   ];
+  if (rec.disconnectedSince) {
+    lines.push("*Desconectado desde:* " + fmtDate(rec.disconnectedSince) + " (" + fmtDuration(rec.offlineMs || (Date.now() - rec.disconnectedSince)) + ")");
+  }
   if (rec.lastError) lines.push("*Último error:* " + clean(rec.lastError).slice(0, 240));
   if (rec.pairingCode) {
     lines.push("");
@@ -171,7 +185,7 @@ async function showSub(ctx, api, rec, prefix) {
       { type: "quick_reply", display_text: "🗑️ Eliminar", id: prefix + "subbot eliminar " + rec.id },
       { type: "quick_reply", display_text: "📋 Panel", id: prefix + "subbots" }
     ];
-  } else if (rec.status === "logged_out" || rec.status === "replaced" || rec.status === "error") {
+  } else if (rec.status === "logged_out" || rec.status === "replaced" || rec.status === "error" || rec.status === "needs_pairing") {
     buttons = [
       { type: "quick_reply", display_text: "🔑 Reparar", id: prefix + "subbot reparar " + rec.id },
       { type: "quick_reply", display_text: "🔄 Reconectar", id: prefix + "subbot reconectar " + rec.id },
@@ -272,10 +286,12 @@ export default {
           "🟠 Reconectando: " + st.reconnecting,
           "⚪ Detenidos: " + st.disabled,
           "🔴 Sesión cerrada: " + st.logged_out,
+          "🔴 Sin sesión (revincular): " + (st.needs_pairing || 0),
           "🔴 Reemplazados: " + st.replaced,
           "❌ Con error: " + st.error,
           "",
-          "*Reintentos máx. por subbot:* " + st.limits.maxReconnectAttempts
+          "*Reintentos máx. por subbot:* " + st.limits.maxReconnectAttempts,
+          "*Limpieza por desconexión larga:* " + (st.limits.longDisconnectMs > 0 ? "a los " + fmtDuration(st.limits.longDisconnectMs) : "desactivada")
         ];
         if (mem) lines.push("*RAM del host:* " + (mem.memoryUsedSize / 1048576).toFixed(1) + " MB");
         if (uptime != null) lines.push("*Uptime del host:* " + Math.floor(uptime / 60) + " min");

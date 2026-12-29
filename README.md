@@ -41,6 +41,7 @@ El dueño puede agregar **subbots**: otros números de WhatsApp vinculados al mi
 - Si WhatsApp cierra la sesión (`401 loggedOut`), el subbot se desactiva, se borra su sesión y se avisa al dueño por privado; se repara con `#subbot reparar <id>`.
 - Si la sesión es reemplazada por otra instancia (`440`), se detiene para evitar conflictos y se notifica al dueño.
 - Si `creds.json` está dañado, se archiva como `auth.corrupt-*` y se pide vinculación nueva automáticamente.
+- **Desconexión larga:** si un subbot con sesión vinculada permanece desconectado más de `longDisconnectMs` (por defecto **30 minutos**) sin poder reconectarse, se **elimina su sesión automáticamente** (`subbots/<id>/auth/`), se desactiva, se marca como “Sesión eliminada (revincular)” y se avisa al dueño por privado para que lo revincule con `#subbot reparar <id>`. El modo y la configuración del subbot se conservan. Se puede ajustar el tiempo o desactivar con `0`.
 - Límite por defecto: 10 subbots. Configurable en `takashi.json`:
 
 ```json
@@ -48,7 +49,8 @@ El dueño puede agregar **subbots**: otros números de WhatsApp vinculados al mi
   "max": 10,
   "maxReconnectAttempts": 12,
   "baseBackoffMs": 2000,
-  "maxBackoffMs": 60000
+  "maxBackoffMs": 60000,
+  "longDisconnectMs": 1800000
 }
 ```
 

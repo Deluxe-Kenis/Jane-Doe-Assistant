@@ -29,6 +29,7 @@
     "max": 10,
     "maxReconnectAttempts": 12,
     "baseBackoffMs": 2000,
-    "maxBackoffMs": 60000
+    "maxBackoffMs": 60000,
+    "longDisconnectMs": 1800000
   }
 }

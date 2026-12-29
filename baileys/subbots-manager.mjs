@@ -43,6 +43,11 @@ export function createSubbotManager({
   const BASE_BACKOFF = Math.max(10, Number(config?.subbots?.baseBackoffMs) || 2000);
   const MAX_BACKOFF = Math.max(BASE_BACKOFF, Number(config?.subbots?.maxBackoffMs) || 60000);
   const WATCHDOG_MS = Math.max(20, Number(config?.subbots?.watchdogIntervalMs) || 60000);
+  const rawLongDisconnect = config?.subbots?.longDisconnectMs;
+  const LONG_DISCONNECT_MS = rawLongDisconnect === undefined || rawLongDisconnect === null
+    ? 30 * 60 * 1000
+    : Math.max(0, Number(rawLongDisconnect) || 0);
+  const LONG_DISCONNECT_CHECK_MS = Math.max(20, Number(config?.subbots?.longDisconnectCheckMs) || 60000);
   const MAIN_NUMBER = digitsOf(config?.bot?.number || config?.pairing?.number || "");
   const VERSION_TTL = 60 * 60 * 1000;
 
@@ -51,9 +56,11 @@ export function createSubbotManager({
 
   let data = { version: 1, updatedAt: 0, subbots: {} };
   const runtimes = new Map(); // id -> runtime
+  const clearingIds = new Set();
   let cachedVersion = null;
   let cachedVersionAt = 0;
   let closing = false;
+  let longDisconnectTimer = null;
 
   // ---------- Registro ----------
   function normalizeRecord(raw, fallbackId) {
@@ -71,6 +78,7 @@ export function createSubbotManager({
       lastDisconnectedAt: raw?.lastDisconnectedAt ? Number(raw.lastDisconnectedAt) : null,
       lastError: String(raw?.lastError || "").slice(0, 300),
       reconnectAttempts: Number(raw?.reconnectAttempts) || 0,
+      disconnectedSince: raw?.disconnectedSince ? Number(raw.disconnectedSince) : null,
       jid: String(raw?.jid || ""),
       lid: String(raw?.lid || "")
     };
@@ -211,11 +219,23 @@ export function createSubbotManager({
       lastError: rec.lastError || "",
       lastConnectedAt: rec.lastConnectedAt || null,
       lastDisconnectedAt: rec.lastDisconnectedAt || null,
+      disconnectedSince: rec.disconnectedSince || null,
+      offlineMs: rec.disconnectedSince ? Math.max(0, Date.now() - rec.disconnectedSince) : 0,
       pairedAt: rec.pairedAt || null,
       createdAt: rec.createdAt || null,
       jid: rec.jid || "",
       lid: rec.lid || ""
     };
+  }
+
+  function fmtDuration(ms) {
+    const s = Math.max(0, Math.round(Number(ms || 0) / 1000));
+    if (s < 60) return s + " s";
+    const m = Math.round(s / 60);
+    if (m < 60) return m + " min";
+    const h = Math.floor(m / 60);
+    const rem = m % 60;
+    return h + " h" + (rem ? " " + rem + " min" : "");
   }
 
   function list() {
@@ -377,6 +397,46 @@ export function createSubbotManager({
     });
   }
 
+  // ---------- Desconexión larga: limpieza automática de sesión ----------
+  async function clearLongDisconnectedSession(rec) {
+    const id = rec.id;
+    const offlineMs = rec.disconnectedSince ? Date.now() - rec.disconnectedSince : LONG_DISCONNECT_MS;
+    const human = fmtDuration(offlineMs);
+    log("SUBBOT-LONG-DISCONNECT-CLEAR:" + id + " offlineMs=" + offlineMs);
+    await closeRuntime(id);
+    removeAuthDir(id);
+    rec.enabled = false;
+    rec.status = "needs_pairing";
+    rec.disconnectedSince = null;
+    rec.reconnectAttempts = 0;
+    rec.pairedAt = null;
+    rec.jid = "";
+    rec.lid = "";
+    rec.lastError = "Sesión eliminada automáticamente tras " + human + " desconectado sin poder reconectarse.";
+    saveRegistry();
+    notifyOwner(
+      "🧹 El subbot *" + rec.label + "* (+" + rec.number + ") estuvo desconectado más de " + human +
+      " y no pudo reconectarse.\n\n" +
+      "Su sesión fue *eliminada automáticamente* y quedó desactivado.\n" +
+      "Para volver a vincularlo: `#subbot reparar " + id + "` o `#subbot codigo " + id + "`."
+    ).catch(() => {});
+  }
+
+  function checkLongDisconnects() {
+    if (closing || !(LONG_DISCONNECT_MS > 0)) return;
+    const now = Date.now();
+    for (const rec of Object.values(data.subbots)) {
+      if (!rec.disconnectedSince) continue;
+      if (!rec.enabled && rec.status !== "error") continue;
+      if (now - rec.disconnectedSince < LONG_DISCONNECT_MS) continue;
+      if (clearingIds.has(rec.id)) continue;
+      clearingIds.add(rec.id);
+      clearLongDisconnectedSession(rec)
+        .catch((e) => log("SUBBOT-LONG-DISCONNECT-ERROR:" + rec.id + " " + (e?.message || e)))
+        .finally(() => clearingIds.delete(rec.id));
+    }
+  }
+
   // ---------- Conexión ----------
   function scheduleReconnect(rt, rec, reason, statusCode = null, { immediate = false } = {}) {
     if (closing || rt.manualStop || !rec.enabled || !data.subbots[rec.id]) return;
@@ -477,6 +537,7 @@ export function createSubbotManager({
         rec.status = "open";
         rec.lastConnectedAt = Date.now();
         rec.lastError = "";
+        rec.disconnectedSince = null;
         try { rt.host.attachSock(sock); } catch {}
         const creds = rt.host.getCredentials?.() || {};
         rec.jid = creds.meJid || "";
@@ -518,6 +579,7 @@ export function createSubbotManager({
           rec.status = "logged_out";
           rec.lastError = "Sesión cerrada por WhatsApp; hay que volver a vincular.";
           rec.reconnectAttempts = 0;
+          rec.disconnectedSince = null;
           rt.status = "logged_out";
           saveRegistry();
           removeAuthDir(id);
@@ -532,6 +594,7 @@ export function createSubbotManager({
           rec.enabled = false;
           rec.status = "replaced";
           rec.lastError = "Sesión reemplazada por otra instancia.";
+          rec.disconnectedSince = null;
           rt.status = "replaced";
           saveRegistry();
           log("SUBBOT-REPLACED:" + id);
@@ -542,6 +605,7 @@ export function createSubbotManager({
           return;
         }
         rec.lastError = String(errMsg || "conexión cerrada").slice(0, 200);
+        if (!rec.disconnectedSince) rec.disconnectedSince = Date.now();
         scheduleReconnect(rt, rec, "close", statusCode);
       }
     });
@@ -558,6 +622,7 @@ export function createSubbotManager({
         if (rt.watchdogTimer) { clearInterval(rt.watchdogTimer); rt.watchdogTimer = null; }
         rec.lastDisconnectedAt = Date.now();
         rec.lastError = "Conexión inactiva detectada por el watchdog.";
+        if (!rec.disconnectedSince) rec.disconnectedSince = Date.now();
         scheduleReconnect(rt, rec, "watchdog", null, { immediate: true });
       }
     } catch {}
@@ -614,6 +679,11 @@ export function createSubbotManager({
       rt.status = registered ? "connecting" : "pairing";
       rec.status = rt.status;
       rec.reconnectAttempts = registered ? rec.reconnectAttempts : 0;
+      if (registered) {
+        if (!rec.disconnectedSince) rec.disconnectedSince = Date.now();
+      } else {
+        rec.disconnectedSince = null;
+      }
       saveRegistry();
       bindEvents(rt, rec, sock, gen);
       rt.watchdogTimer = setInterval(() => watchdog(rt, rec, sock, gen), WATCHDOG_MS);
@@ -674,6 +744,7 @@ export function createSubbotManager({
     rec.enabled = true;
     rec.reconnectAttempts = 0;
     rec.lastError = "";
+    rec.disconnectedSince = null;
     saveRegistry();
     await closeRuntime(rec.id);
     await startSession(rec.id, { notifyPairing });
@@ -689,6 +760,7 @@ export function createSubbotManager({
     rec.lastError = "";
     rec.pairedAt = null;
     rec.status = "pairing";
+    rec.disconnectedSince = null;
     rec.jid = "";
     rec.lid = "";
     saveRegistry();
@@ -705,6 +777,7 @@ export function createSubbotManager({
     if (!rec) throw new Error("Subbot no encontrado. Usa `#subbots` para ver la lista.");
     rec.enabled = false;
     rec.lastError = "";
+    rec.disconnectedSince = null;
     await closeRuntime(rec.id);
     rec.status = "disabled";
     saveRegistry();
@@ -749,6 +822,7 @@ export function createSubbotManager({
     if (!rt || !rt.sock) {
       rec.enabled = true;
       rec.lastError = "";
+      rec.disconnectedSince = null;
       saveRegistry();
       await closeRuntime(rec.id);
       await startSession(rec.id, { notifyPairing: false });
@@ -767,6 +841,7 @@ export function createSubbotManager({
     for (const rec of recs) {
       rec.reconnectAttempts = 0;
       rec.lastError = "";
+      rec.disconnectedSince = null;
     }
     saveRegistry();
     const started = [];
@@ -782,7 +857,7 @@ export function createSubbotManager({
 
   function stats() {
     const all = list();
-    const counts = { total: all.length, open: 0, connecting: 0, pairing: 0, reconnecting: 0, disabled: 0, logged_out: 0, replaced: 0, error: 0, stopped: 0 };
+    const counts = { total: all.length, open: 0, connecting: 0, pairing: 0, reconnecting: 0, disabled: 0, logged_out: 0, replaced: 0, needs_pairing: 0, error: 0, stopped: 0 };
     for (const s of all) {
       if (counts[s.status] !== undefined) counts[s.status]++;
       else counts.error++;
@@ -790,7 +865,11 @@ export function createSubbotManager({
     return {
       ...counts,
       enabled: all.filter((s) => s.enabled).length,
-      limits: { max: MAX_SUBBOTS, maxReconnectAttempts: MAX_ATTEMPTS }
+      limits: {
+        max: MAX_SUBBOTS,
+        maxReconnectAttempts: MAX_ATTEMPTS,
+        longDisconnectMs: LONG_DISCONNECT_MS
+      }
     };
   }
 
@@ -812,10 +891,19 @@ export function createSubbotManager({
 
   function stopAll() {
     closing = true;
+    if (longDisconnectTimer) {
+      clearInterval(longDisconnectTimer);
+      longDisconnectTimer = null;
+    }
     for (const id of [...runtimes.keys()]) {
       closeRuntime(id).catch(() => {});
     }
     log("SUBBOT-MANAGER:stopped");
+  }
+
+  if (LONG_DISCONNECT_MS > 0) {
+    longDisconnectTimer = setInterval(checkLongDisconnects, LONG_DISCONNECT_CHECK_MS);
+    longDisconnectTimer.unref?.();
   }
 
   const api = {
