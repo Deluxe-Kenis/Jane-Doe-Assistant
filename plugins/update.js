@@ -9,6 +9,7 @@ const RAW = "https://raw.githubusercontent.com";
 let autoTimer = null;
 let autoStarted = false;
 let autoRunning = false;
+let updateBusy = false;
 
 function baseDirOf(config) {
   return config?.baseDir || os.getenv?.("TAKASHI_BASE_DIR") || ".";
@@ -183,6 +184,7 @@ async function runUpdateScript(script, extraArgs, baseDir, signal, timeoutMs) {
   if (!proc) throw new Error("no se pudo iniciar la actualización");
   proc.readAsString();
   proc.close();
+  console.log("UPDATE-SCRIPT-START:timeoutMs=" + timeoutMs);
   const deadline = Date.now() + timeoutMs;
   let raw = null;
   while (Date.now() < deadline) {
@@ -215,8 +217,10 @@ async function applyUpdate(ctx, info, repo, prefix) {
   const baseDir = baseDirOf(config);
   const url = TARBALL + "/" + repo + "/tar.gz/refs/heads/" + BRANCH;
   const workDir = baseDir + "/.update-work";
+  console.log("UPDATE-APPLY-START:sha=" + shortSha(info.sha) + " baseDir=" + baseDir);
 
   await m.reply("⬇️ Descargando actualización completa (`" + shortSha(info.sha) + "`)...\nPlugins, host Baileys, scrapers y multimedia.");
+  console.log("UPDATE-APPLY-REPLY-OK");
 
   const script = [
     "set -e",
@@ -256,6 +260,7 @@ async function applyUpdate(ctx, info, repo, prefix) {
   let restart = false;
   try {
     await runUpdateScript(script, [workDir, url], baseDir, signal, 300000);
+    console.log("UPDATE-APPLY-SCRIPT-DONE");
 
     // Validar que quedaron instalados los archivos clave del host Baileys.
     const [stServer] = os.stat(baseDir + "/baileys/server.mjs");
@@ -349,6 +354,7 @@ export default {
   owner: true,
   description: "Busca e instala actualizaciones del bot con confirmación y aviso automático al dueño",
   usage: "update | update check | update confirm <sha> | update skip <sha> | update estado",
+  timeoutMs: 360000,
   async onStart(ctx) {
     if (ctx?.instance && ctx.instance.isMain === false) return;
     if (autoStarted) return;
@@ -401,25 +407,55 @@ export default {
         await m.reply("Uso: " + prefix + "update confirm <sha>\nPrimero ejecuta *" + prefix + "update* y toca el botón *✅ Actualizar*.");
         return;
       }
+      if (updateBusy) {
+        await m.reply("⏳ Ya se está aplicando una actualización. Esperá a que termine y el bot se reinicie.");
+        return;
+      }
+      console.log("UPDATE-CONFIRM:target=" + shortSha(target) + " installed=" + shortSha(state.installedSha));
       let info;
       try {
         info = await latestCommit(fetch, signal, repo);
       } catch (e) {
+        console.log("UPDATE-CONFIRM-FETCH-ERROR:" + (e?.message || e));
         await m.reply("No se pudo verificar la actualización: " + e.message);
         return;
       }
+      console.log("UPDATE-CONFIRM-LATEST:" + shortSha(info.sha));
       if (info.sha.toLowerCase().startsWith(target) || target.startsWith(info.sha.toLowerCase())) {
+        updateBusy = true;
         try {
           return await applyUpdate(ctx, info, repo, prefix);
         } catch (e) {
-          console.log("UPDATE-APPLY-ERROR:" + e.message);
+          console.log("UPDATE-APPLY-ERROR:" + (e?.message || e));
           await m.reply("⚠️ No se pudo aplicar la actualización: " + e.message + "\nTu bot anterior sigue intacto (`plugins.bak` / `baileys.bak`).");
           return;
+        } finally {
+          updateBusy = false;
         }
+      }
+      // El botón venía de una tarjeta anterior (el repo avanzó). Si ya estamos
+      // en la última versión no reenviamos tarjeta para evitar bucles; si hay
+      // una versión más nueva, aplicamos directamente la última.
+      if (state.installedSha && (info.sha === state.installedSha || info.sha.startsWith(state.installedSha) || state.installedSha.startsWith(info.sha))) {
+        state.lastCheckAt = Date.now();
+        saveState(baseDir, state);
+        console.log("UPDATE-CONFIRM-ALREADY-LATEST:" + shortSha(info.sha));
+        await m.reply("✅ Ya tenés instalada la última versión (`" + shortSha(info.sha) + "`). No hace falta actualizar.");
+        return;
       }
       state.lastCheckAt = Date.now();
       saveState(baseDir, state);
-      return sendCard(m, info, state, config, prefix, "newer");
+      console.log("UPDATE-CONFIRM-SUPERSEDED:target=" + shortSha(target) + " latest=" + shortSha(info.sha));
+      updateBusy = true;
+      try {
+        return await applyUpdate(ctx, info, repo, prefix);
+      } catch (e) {
+        console.log("UPDATE-APPLY-ERROR:" + (e?.message || e));
+        await m.reply("⚠️ No se pudo aplicar la actualización: " + e.message + "\nTu bot anterior sigue intacto (`plugins.bak` / `baileys.bak`).");
+        return;
+      } finally {
+        updateBusy = false;
+      }
     }
 
     if (action === "skip" || action === "omitir") {

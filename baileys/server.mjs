@@ -822,6 +822,12 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
     return lastOwnerChat || (config.ownerJids && config.ownerJids[0]) || "";
   }
 
+  function shouldQuoteReply(raw) {
+    const inner = unwrapMessage(raw?.message);
+    const type = contentTypeOf(inner);
+    return !["templateButtonReplyMessage", "buttonsResponseMessage", "listResponseMessage", "interactiveResponseMessage"].includes(type);
+  }
+
   function makeOwnerMessenger() {
     return {
       chat: getOwnerChat(),
@@ -1128,7 +1134,7 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
       pushName: raw.pushName || "",
       text,
       command: extra.command || "",
-      reply: (content) => sendContent(chat, content, { quoted: raw }),
+      reply: (content) => sendContent(chat, content, shouldQuoteReply(raw) ? { quoted: raw } : {}),
       send: (content) => sendContent(chat, content, {}),
       buttons: (opts) => sendButtons(chat, opts),
       album: (items, opts) => sendAlbum(chat, items, opts),
