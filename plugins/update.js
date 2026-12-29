@@ -8,6 +8,9 @@ const MIN_BINARY = 1024 * 1024;
 const API = "https://api.github.com";
 const RAW = "https://raw.githubusercontent.com";
 
+function baseDirOf(config) {
+  return config?.baseDir || os.getenv?.("TAKASHI_BASE_DIR") || ".";
+}
 function statePath(baseDir) {
   return (baseDir || ".") + "/update-state.json";
 }
@@ -142,7 +145,7 @@ async function sendCard(m, info, state, config, prefix, status) {
 }
 async function applyUpdate(ctx, info, repo, prefix) {
   const { m, fetch, signal, config } = ctx;
-  const baseDir = config?.baseDir || ".";
+  const baseDir = baseDirOf(config);
   const binPath = baseDir + "/takashi-bot";
   const bakPath = baseDir + "/takashi-bot.bak";
   const tmpPath = baseDir + "/takashi-bot.new";
@@ -221,7 +224,7 @@ export default {
   async run(ctx) {
     const { m, argv, fetch, signal, usedPrefix, config } = ctx;
     const prefix = usedPrefix || "#";
-    const baseDir = config?.baseDir || ".";
+    const baseDir = baseDirOf(config);
     const repo = repoOf(config);
     const action = String(argv[0] || "").toLowerCase();
     const state = loadState(baseDir);
