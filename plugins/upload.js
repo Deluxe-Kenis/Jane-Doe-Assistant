@@ -351,7 +351,7 @@ export default {
       }
       const card = {
         title: "Kadokun Cloud",
-        footer: config?.bot?.name || "Jane Doe Assistant",
+        footer: ctx.config?.bot?.name || "Jane Doe Assistant",
         body: "*⌜ Kadokun Cloud · Link listo ⌟*\n\nSubida completada. El link está en el mensaje anterior.",
         buttons
       };
