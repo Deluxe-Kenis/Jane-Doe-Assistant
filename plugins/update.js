@@ -201,7 +201,7 @@ async function applyUpdate(ctx, info, repo, prefix) {
       "*Cambio:* " + info.message,
       "",
       "Reiniciando el bot para aplicar los cambios…",
-      "Si tu panel no lo reinicia automáticamente, ejecuta `./takashi-bot` de nuevo."
+      "El supervisor (index.js) relanzará takashi-bot automáticamente en unos segundos."
     ].join("\n"));
     restart = true;
   } finally {

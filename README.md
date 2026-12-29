@@ -247,7 +247,7 @@ Nunca ejecutes dos copias del bot con el mismo acceso al mismo tiempo: WhatsApp 
 
 Solo lo puede usar el dueño. Muestra una tarjeta con el estado, la versión, el commit instalado y el último commit (fecha, autor y descripción), y lo que exactamente se reemplaza:
 
-- **✅ Actualizar** → descarga y verifica el nuevo binario Linux x86_64, guarda `takashi-bot.bak`, instala de forma atómica y reinicia el bot.
+- **✅ Actualizar** → descarga y verifica el nuevo binario Linux x86_64, guarda `takashi-bot.bak`, instala de forma atómica y pide reinicio. Si arrancaste con `node index.js` (o `npm start`), el supervisor relanza `takashi-bot` automáticamente sin matar el proceso del panel.
 - **⏭️ Omitir** → recuerda la versión omitida en `update-state.json` para no volver a recordártela.
 - **🔄 Verificar** → vuelve a consultar GitHub.
 
