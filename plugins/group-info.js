@@ -23,7 +23,9 @@ function isAdminPart(p) {
 function adminOf(meta, jid) {
   if (!jid) return false;
   const pn = String(jid).endsWith("@s.whatsapp.net") ? String(jid).split(":")[0] + "@s.whatsapp.net" : null;
-  const p = (meta.participants ?? []).find((x) => x.jid === jid || x.id === jid || x.lid === jid || x.phoneNumber === jid || x.jid === pn || x.id === pn || x.phoneNumber === pn);
+  const base = (v) => String(v || "").split(":")[0].split("@")[0];
+  const wanted = [base(jid), base(pn)].filter(Boolean);
+  const p = (meta.participants ?? []).find((x) => [x.jid, x.id, x.lid, x.phoneNumber, x.phoneJid, x.lidJid, x.pn].filter(Boolean).some((v) => wanted.includes(base(v))));
   return isAdminPart(p);
 }
 export default {

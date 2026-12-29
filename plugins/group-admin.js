@@ -8,9 +8,30 @@ function isAdminPart(p) {
 function isSuperPart(p) {
   return Boolean(p && (p.isSuperAdmin || p.admin === "superadmin"));
 }
+function partIds(x) {
+  return [x?.jid, x?.id, x?.lid, x?.phoneNumber, x?.phoneJid, x?.lidJid, x?.pn].filter(Boolean).map(userPart);
+}
 function findPart(participants, jid) {
-  const pn = String(jid).endsWith("@s.whatsapp.net") ? userPart(jid) + "@s.whatsapp.net" : null;
-  return participants.find((x) => x.jid === jid || x.id === jid || x.lid === jid || x.phoneNumber === jid || (pn && (x.jid === pn || x.id === pn || x.phoneNumber === pn || String(x.phoneNumber || "").replace(/\D/g, "") === userPart(jid))));
+  const key = userPart(jid);
+  return participants.find((x) => partIds(x).includes(key));
+}
+async function adminInfo(ctx) {
+  let info = null;
+  try { info = await ctx.getAdminInfo(); } catch (e) { console.log("GROUP-ADMIN-INFO-ERROR:" + e.message); }
+  if (info?.isAdmin && info?.isBotAdmin && info?.meta) return info;
+  let meta = info?.meta;
+  try { if (!meta && typeof ctx.getGroupMetadata === "function") meta = await ctx.getGroupMetadata(); } catch {}
+  const participants = meta?.participants ?? [];
+  const senderIds = [ctx.m?.sender, ctx.m?.senderLid, ctx.m?.senderPn, ctx.m?.key?.participant, ctx.m?.participant].filter(Boolean).map(userPart);
+  const senderPart = participants.find((x) => partIds(x).some((v) => senderIds.includes(v)));
+  const me = ctx.client?.getCredentials?.()?.meJid ?? "";
+  const mePart = participants.find((x) => partIds(x).includes(userPart(me)));
+  return {
+    ...(info || {}),
+    meta,
+    isAdmin: Boolean(info?.isAdmin || isAdminPart(senderPart)),
+    isBotAdmin: Boolean(info?.isBotAdmin || isAdminPart(mePart))
+  };
 }
 function groupForm(jid, participants) {
   const part = findPart(participants, jid);
@@ -56,7 +77,7 @@ export default {
       await m.reply("Uso: " + prefix + command + " @usuario, o responde al mensaje del destinatario, o " + prefix + command + " 5491112345678.");
       return;
     }
-    const { isAdmin, isBotAdmin, meta } = await ctx.getAdminInfo();
+    const { isAdmin, isBotAdmin, meta } = await adminInfo(ctx);
     if (!isAdmin && !isOwner) {
       await m.reply("Lo sentimos, solo los administradores del grupo o el dueño pueden usar este comando.");
       return;

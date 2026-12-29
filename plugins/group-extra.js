@@ -8,7 +8,21 @@ function isAdminPart(p) {
   return Boolean(p && (p.isAdmin || p.isSuperAdmin || p.admin === "admin" || p.admin === "superadmin"));
 }
 function participantJid(p) {
-  return p?.jid || p?.lidJid || p?.phoneJid || p?.id || p?.lid || p?.phoneNumber || null;
+  let jid = p?.phoneNumber || p?.phoneJid || p?.jid || p?.lidJid || p?.id || p?.lid || p?.phoneNumber || null;
+  if (jid && !String(jid).includes("@")) jid = String(jid) + "@s.whatsapp.net";
+  return jid;
+}
+async function checkAdmin(ctx) {
+  let info = null;
+  try { info = await ctx.getAdminInfo(); } catch {}
+  if (info?.isAdmin) return info;
+  try {
+    const meta = await ctx.getGroupMetadata();
+    const ids = new Set([ctx.m?.sender, ctx.m?.senderLid, ctx.m?.senderPn, ctx.m?.key?.participant, ctx.m?.participant].filter(Boolean).map(userPart));
+    const p = (meta?.participants || []).find((x) => [x.jid, x.id, x.lid, x.phoneNumber, x.phoneJid, x.lidJid].filter(Boolean).some((v) => ids.has(userPart(v))));
+    if (isAdminPart(p)) return { ...(info || {}), isAdmin: true, meta };
+  } catch {}
+  return info || { isAdmin: false };
 }
 function rulesPath(baseDir) {
   return (baseDir || ".") + "/group-rules.json";
@@ -50,7 +64,7 @@ export default {
     if (!isGroup) return m.reply("Este comando solo puede usarse en grupos.");
     try {
       if (cmd === "tagall" || cmd === "todos" || cmd === "mencionar" || cmd === "tagadmins" || cmd === "admins") {
-        const { isAdmin } = await ctx.getAdminInfo();
+        const { isAdmin } = await checkAdmin(ctx);
         if (!isAdmin && !isOwner) return m.reply("Solo los administradores del grupo o el dueño pueden mencionar a todos.");
         const meta = await ctx.getGroupMetadata();
         if (!meta) return m.reply("No se pudo obtener la lista de miembros.");
@@ -73,7 +87,7 @@ export default {
         return;
       }
       if (cmd === "linkgrupo" || cmd === "link") {
-        const { isAdmin } = await ctx.getAdminInfo();
+        const { isAdmin } = await checkAdmin(ctx);
         if (!isAdmin && !isOwner) return m.reply("Solo los administradores del grupo o el dueño pueden obtener el enlace.");
         try {
           const code = await client.group.queryInviteCode(m.chat);
@@ -92,7 +106,7 @@ export default {
           if (!rules) return m.reply("Este grupo no tiene reglas configuradas.\nUn administrador puede ponerlas con: *" + prefix + "reglas set <texto>*");
           return m.reply("*📜 Reglas del grupo*\n\n" + rules);
         }
-        const { isAdmin } = await ctx.getAdminInfo();
+        const { isAdmin } = await checkAdmin(ctx);
         if (!isAdmin && !isOwner) return m.reply("Solo los administradores del grupo o el dueño pueden cambiar las reglas.");
         if (lower === "off" || lower === "borrar") {
           delete state[m.chat];

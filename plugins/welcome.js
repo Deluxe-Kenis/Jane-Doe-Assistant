@@ -32,6 +32,30 @@ function saveState(baseDir, state) {
 function userPart(jid) {
   return String(jid || "").split(":")[0].split("@")[0];
 }
+const mButtonsCache = new Map();
+function cacheM(m) {
+  if (!m?.chat || typeof m.buttons !== "function") return;
+  mButtonsCache.delete(m.chat);
+  mButtonsCache.set(m.chat, m);
+  while (mButtonsCache.size > 60) mButtonsCache.delete(mButtonsCache.keys().next().value);
+}
+function adminOfPart(p) {
+  return Boolean(p && (p.isAdmin || p.isSuperAdmin || p.admin === "admin" || p.admin === "superadmin"));
+}
+async function checkAdmin(ctx) {
+  let info = null;
+  try { info = await ctx.getAdminInfo(); } catch (e) { console.log("WELCOME-ADMIN-INFO-ERROR:" + e.message); }
+  if (info?.isAdmin) return info;
+  try {
+    const meta = (typeof ctx.getGroupMetadata === "function" ? await ctx.getGroupMetadata() : null) || await groupMeta(ctx, ctx.m?.chat);
+    const ids = new Set([ctx.m?.sender, ctx.m?.senderLid, ctx.m?.senderPn, ctx.m?.key?.participant, ctx.m?.participant].filter(Boolean).map(userPart));
+    const p = (meta?.participants || []).find((x) => [x.jid, x.id, x.lid, x.phoneNumber, x.phoneJid, x.lidJid].filter(Boolean).some((v) => ids.has(userPart(v))));
+    if (adminOfPart(p)) return { ...(info || {}), isAdmin: true, meta: meta || info?.meta };
+  } catch (e) {
+    console.log("WELCOME-ADMIN-FALLBACK-ERROR:" + e.message);
+  }
+  return info || { isAdmin: false };
+}
 
 // ---------- Fuente bitmap 5x7 ----------
 const GLYPHS = {
@@ -775,6 +799,7 @@ export default {
     const prefix = usedPrefix || "#";
     const cmd = String(command || "").toLowerCase();
     const input = String(args ?? (Array.isArray(argv) ? argv.join(" ") : "")).trim();
+    if (isGroup) cacheM(m);
 
     if (cmd === "saludar") {
       let target = String(argv[0] || "").trim();
@@ -802,7 +827,7 @@ export default {
     const entry = { ...(state[m.chat] ?? {}) };
 
     if (cmd === "setwelcome" || cmd === "setgoodbye") {
-      const { isAdmin } = await ctx.getAdminInfo();
+      const { isAdmin } = await checkAdmin(ctx);
       if (!isAdmin && !isOwner) {
         await m.reply("Solo los administradores del grupo o el dueño pueden cambiar el mensaje de " + (kind === "welcome" ? "bienvenida" : "despedida") + ".");
         return;
@@ -835,7 +860,7 @@ export default {
       await m.reply("Uso: " + prefix + cmd + " on, " + prefix + cmd + " off, o sin argumentos para ver el estado.");
       return;
     }
-    const { isAdmin } = await ctx.getAdminInfo();
+    const { isAdmin } = await checkAdmin(ctx);
     if (!isAdmin && !isOwner) {
       await m.reply("Lo sentimos, solo los administradores del grupo o el dueño pueden configurar " + cmd + ".");
       return;
@@ -865,8 +890,10 @@ export default {
     const seen = new Set();
     const targets = [];
     for (const p of event.participants ?? []) {
-      const jid = p.jid || p.lidJid || p.phoneJid || p.id;
-      if (!jid || userPart(jid) === userPart(me) || seen.has(userPart(jid))) continue;
+      let jid = p.phoneNumber || p.phoneJid || p.jid || p.lidJid || p.id;
+      if (!jid) continue;
+      if (!String(jid).includes("@")) jid = String(jid) + "@s.whatsapp.net";
+      if (userPart(jid) === userPart(me) || seen.has(userPart(jid))) continue;
       seen.add(userPart(jid));
       targets.push({ jid, label: p.notify || p.name || p.pushName || userPart(jid) });
     }
@@ -901,22 +928,35 @@ export default {
     }
 
     const btn = [{ type: "quick_reply", display_text: "👋 Saludar", id: prefix + "saludar " + shown[0].jid }];
+    let relPath = null;
     if (imageBytes) {
       try {
-        await client.message.send(chat, {
-          type: "buttons",
-          media: imageBytes,
-          mimetype: "image/jpeg",
+        ensureMediaDir(baseDir);
+        relPath = "media/welcome-" + String(chat).replace(/[^0-9A-Za-z_-]/g, "") + ".jpg";
+        const f = std.open(baseDir + "/" + relPath, "wb");
+        if (f) { f.write(imageBytes.buffer, imageBytes.byteOffset, imageBytes.byteLength); f.close(); }
+        else relPath = null;
+      } catch (e) {
+        console.log("WELCOME-SAVE-IMAGE-ERROR:" + e.message);
+        relPath = null;
+      }
+    }
+    const cachedM = mButtonsCache.get(chat);
+    if (relPath && typeof cachedM?.buttons === "function") {
+      try {
+        await cachedM.buttons({
+          media: relPath,
           title: config.bot.name,
           footer: config.bot.name,
           body: caption,
-          buttons: btn,
-          contextInfo: { mentionedJids }
+          buttons: btn
         });
         return;
       } catch (e) {
-        console.log("WELCOME-BUTTONS-ERROR:" + e.message);
+        console.log("WELCOME-CACHED-BUTTONS-ERROR:" + e.message);
       }
+    }
+    if (imageBytes) {
       try {
         await client.message.send(chat, {
           type: "image",

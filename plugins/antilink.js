@@ -29,6 +29,28 @@ function saveState(ctx, state) {
 function isEnabled(ctx, chat) {
   return loadState(ctx)[chat] === true;
 }
+function userPart(jid) {
+  return String(jid || "").split(":")[0].split("@")[0];
+}
+function isAdminPart(p) {
+  return Boolean(p && (p.isAdmin || p.isSuperAdmin || p.admin === "admin" || p.admin === "superadmin"));
+}
+function partIds(x) {
+  return [x?.jid, x?.id, x?.lid, x?.phoneNumber, x?.phoneJid, x?.lidJid, x?.pn].filter(Boolean).map(userPart);
+}
+async function adminFlags(ctx) {
+  let info = null;
+  try { info = await ctx.getAdminInfo(); } catch (e) { console.log("ANTILINK-ADMIN-INFO-ERROR:" + e.message); }
+  if (info?.isAdmin && info?.isBotAdmin) return info;
+  let meta = info?.meta;
+  try { if (!meta && typeof ctx.getGroupMetadata === "function") meta = await ctx.getGroupMetadata(); } catch {}
+  const participants = meta?.participants ?? [];
+  const senderIds = [ctx.m?.sender, ctx.m?.senderLid, ctx.m?.senderPn, ctx.m?.key?.participant, ctx.m?.participant].filter(Boolean).map(userPart);
+  const senderPart = participants.find((x) => partIds(x).some((v) => senderIds.includes(v)));
+  const me = ctx.client?.getCredentials?.()?.meJid ?? "";
+  const mePart = participants.find((x) => partIds(x).includes(userPart(me)));
+  return { ...(info || {}), meta, isAdmin: Boolean(info?.isAdmin || isAdminPart(senderPart)), isBotAdmin: Boolean(info?.isBotAdmin || isAdminPart(mePart)) };
+}
 function logThrottled(chat, message) {
   const now = Date.now();
   if (now - (lastLogAt.get(chat) ?? 0) < 60000) return;
@@ -58,7 +80,7 @@ export default {
       await m.reply("Uso: " + prefix + "antilink on, " + prefix + "antilink off, o sin argumentos para ver el estado.");
       return;
     }
-    const { isAdmin, isBotAdmin } = await ctx.getAdminInfo();
+    const { isAdmin, isBotAdmin } = await adminFlags(ctx);
     if (!isAdmin && !isOwner) {
       await m.reply("Lo sentimos, solo los administradores del grupo o el dueño pueden configurar antilink.");
       return;
@@ -83,7 +105,7 @@ export default {
     const { m, client, isOwner } = ctx;
     if (!isEnabled(ctx, m.chat)) return false;
     if (isOwner) return false;
-    const { isAdmin, isBotAdmin } = await ctx.getAdminInfo();
+    const { isAdmin, isBotAdmin } = await adminFlags(ctx);
     if (isAdmin) return false;
     if (!isBotAdmin) {
       logThrottled(m.chat, "ANTILINK-SKIP:" + m.chat + " el bot no es admin, no se borró el enlace");
