@@ -53,14 +53,24 @@ async function curlText(ctx, { method = "GET", url, headers = {}, body = null, t
   }
 }
 async function fetchText(fetch, signal, url, opts = {}) {
-  const res = await fetch(url, {
-    signal,
-    maxBytes: opts.maxBytes || 1024 * 1024,
-    timeoutMs: opts.timeoutMs || 30000,
-    headers: opts.headers || {}
-  });
-  if (!res.ok) throw new Error("HTTP " + res.status);
-  return await res.text();
+  let lastErr;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        signal,
+        maxBytes: opts.maxBytes || 1024 * 1024,
+        timeoutMs: opts.timeoutMs || 30000,
+        headers: opts.headers || {}
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return await res.text();
+    } catch (e) {
+      lastErr = e;
+      if (signal?.aborted) throw e;
+      if (attempt === 0) await sleep(700);
+    }
+  }
+  throw lastErr;
 }
 async function fetchImage(fetch, signal, url, opts = {}) {
   const res = await fetch(url, {
@@ -194,13 +204,200 @@ async function cmdInbox(ctx, input) {
   }
   await m.reply(lines.join("\n").trim());
 }
+
+function calcEval(expr) {
+  const s = String(expr || "").replace(/,/g, ".").replace(/\s+/g, "").replace(/×/g, "*").replace(/÷/g, "/").replace(/π/g, "pi");
+  let i = 0;
+  const peek = () => s[i];
+  const fnMap = { sqrt: Math.sqrt, sin: Math.sin, cos: Math.cos, tan: Math.tan, log: Math.log10, ln: Math.log, abs: Math.abs, round: Math.round, floor: Math.floor, ceil: Math.ceil };
+  function parseExpr() {
+    let v = parseTerm();
+    while (peek() === "+" || peek() === "-") { const op = s[i++]; const r = parseTerm(); v = op === "+" ? v + r : v - r; }
+    return v;
+  }
+  function parseTerm() {
+    let v = parsePower();
+    while (peek() === "*" || peek() === "/" || peek() === "%") {
+      const op = s[i++]; const r = parsePower();
+      if (op === "*") v *= r;
+      else if (op === "/") { if (r === 0) throw new Error("división por cero"); v /= r; }
+      else v %= r;
+    }
+    return v;
+  }
+  function parsePower() {
+    let v = parseUnary();
+    if (peek() === "^") { i++; v = Math.pow(v, parsePower()); }
+    return v;
+  }
+  function parseUnary() {
+    if (peek() === "+") { i++; return parseUnary(); }
+    if (peek() === "-") { i++; return -parseUnary(); }
+    return parsePrimary();
+  }
+  function parsePrimary() {
+    if (peek() === "(") {
+      i++; const v = parseExpr();
+      if (s[i] !== ")") throw new Error("falta cerrar paréntesis");
+      i++; return v;
+    }
+    const num = s.slice(i).match(/^(?:\d+\.?\d*|\.\d+)/);
+    if (num) { i += num[0].length; return parseFloat(num[0]); }
+    const fn = s.slice(i).match(/^([a-zA-Z]+)\(/);
+    if (fn) {
+      i += fn[1].length + 1; const arg = parseExpr();
+      if (s[i] !== ")") throw new Error("falta cerrar paréntesis");
+      i++;
+      const f = fnMap[fn[1].toLowerCase()];
+      if (!f) throw new Error("función desconocida: " + fn[1]);
+      return f(arg);
+    }
+    const c = s.slice(i).match(/^(pi|e)/i);
+    if (c) { i += c[1].length; return c[1].toLowerCase() === "pi" ? Math.PI : Math.E; }
+    throw new Error("expresión inválida");
+  }
+  const v = parseExpr();
+  if (i !== s.length) throw new Error("expresión inválida");
+  if (!Number.isFinite(v)) throw new Error("resultado inválido");
+  return v;
+}
+async function cmdClima(ctx, input) {
+  const { m, fetch, signal } = ctx;
+  const city = input || "Buenos Aires";
+  const url = "https://wttr.in/" + encodeURIComponent(city) + "?format=j1&lang=es";
+  const data = JSON.parse(await fetchText(fetch, signal, url, { maxBytes: 512 * 1024, timeoutMs: 30000, headers: { "user-agent": "curl", accept: "application/json" } }));
+  const c = data?.current_condition?.[0];
+  if (!c) throw new Error("no se encontraron datos del clima");
+  const area = data?.nearest_area?.[0];
+  const place = [area?.name?.[0]?.value, area?.region?.[0]?.value, area?.country?.[0]?.value].filter(Boolean).join(", ") || city;
+  const desc = c.lang_es?.[0]?.value || c.weatherDesc?.[0]?.value || "";
+  await m.reply([
+    "*🌤️ Clima · " + place + "*",
+    "",
+    "*Temperatura:* " + c.temp_C + "°C (sensación " + c.FeelsLikeC + "°C)",
+    "*Estado:* " + desc,
+    "*Humedad:* " + c.humidity + "%",
+    "*Viento:* " + c.windspeedKmph + " km/h",
+    "*Presión:* " + c.pressure + " hPa",
+    "*Visibilidad:* " + c.visibility + " km"
+  ].join("\n"));
+}
+async function cmdIp(ctx, input) {
+  const { m, fetch, signal } = ctx;
+  const target = input ? "/" + encodeURIComponent(input) : "/";
+  const data = JSON.parse(await fetchText(fetch, signal, "https://ipwho.is" + target, { headers: { accept: "application/json", "user-agent": "JaneDoeAssistant/1.0" } }));
+  if (data?.success === false) return m.reply("No se pudo consultar la IP: " + (data.message || "inválida"));
+  await m.reply([
+    "*🌐 Información de IP*",
+    "",
+    "*IP:* " + data.ip,
+    "*País:* " + [data.country, data.flag?.emoji].filter(Boolean).join(" "),
+    "*Región:* " + (data.region || "-"),
+    "*Ciudad:* " + (data.city || "-"),
+    "*ISP:* " + (data.connection?.isp || data.connection?.org || "-"),
+    "*ASN:* " + (data.connection?.asn || "-"),
+    "*Zona horaria:* " + (data.timezone?.id || "-")
+  ].join("\n"));
+}
+async function cmdCalc(ctx, input) {
+  const { m } = ctx;
+  if (!input) return m.reply("Uso: #calc <operación>\nEjemplo: #calc (12 + 8) * 3 / 2");
+  const v = calcEval(input);
+  const out = Number.isInteger(v) ? String(v) : String(Number(v.toFixed(10)));
+  await m.reply("*🧮 " + input + "* = *" + out + "*");
+}
+async function cmdPassword(ctx, input) {
+  const { m } = ctx;
+  let len = parseInt(input, 10);
+  if (!Number.isFinite(len)) len = 16;
+  len = Math.max(6, Math.min(64, len));
+  const sets = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnopqrstuvwxyz", "23456789", "!@#$%&*?-_"];
+  const all = sets.join("");
+  const chars = [];
+  for (const set of sets) chars.push(set[Math.floor(Math.random() * set.length)]);
+  while (chars.length < len) chars.push(all[Math.floor(Math.random() * all.length)]);
+  for (let i = chars.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [chars[i], chars[j]] = [chars[j], chars[i]]; }
+  await m.reply("*🔐 Contraseña segura (" + len + ")*\n\n`" + chars.join("") + "`\n\n_No la compartas ni la reutilices._");
+}
+async function cmdCoin(ctx) {
+  const r = Math.random() < 0.5 ? "🪙 Cara" : "🪙 Cruz";
+  await ctx.m.reply("*Moneda:* " + r);
+}
+async function cmdDado(ctx, input) {
+  let sides = parseInt(input, 10);
+  if (!Number.isFinite(sides) || sides < 2) sides = 6;
+  sides = Math.min(1000, sides);
+  const n = 1 + Math.floor(Math.random() * sides);
+  await ctx.m.reply("*🎲 Dado de " + sides + "* → *" + n + "*");
+}
+async function cmdGithub(ctx, input) {
+  const { m, fetch, signal } = ctx;
+  const repo = String(input || "").trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\/+$/, "");
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return m.reply("Uso: #github <usuario/repositorio>\nEjemplo: #github torvalds/linux");
+  const data = JSON.parse(await fetchText(fetch, signal, "https://api.github.com/repos/" + repo, { headers: { accept: "application/vnd.github+json", "user-agent": "JaneDoeAssistant" } }));
+  if (data?.message) throw new Error(data.message);
+  await m.reply([
+    "*🐙 GitHub · " + data.full_name + "*",
+    "",
+    data.description ? data.description : "_Sin descripción_",
+    "",
+    "*⭐ Estrellas:* " + data.stargazers_count,
+    "*🍴 Forks:* " + data.forks_count,
+    "*👀 Issues:* " + data.open_issues_count,
+    "*💻 Lenguaje:* " + (data.language || "-"),
+    "*Licencia:* " + (data.license?.spdx_id || "-"),
+    "*Actualizado:* " + String(data.pushed_at || "").slice(0, 10),
+    "",
+    data.html_url
+  ].join("\n"));
+}
+const CRYPTO_IDS = {
+  btc: "bitcoin", bitcoin: "bitcoin", eth: "ethereum", ethereum: "ethereum",
+  sol: "solana", solana: "solana", doge: "dogecoin", dogecoin: "dogecoin",
+  bnb: "binancecoin", xrp: "ripple", ada: "cardano", cardano: "cardano",
+  dot: "polkadot", ltc: "litecoin", trx: "tron", shib: "shiba-inu", avax: "avalanche-2"
+};
+async function cmdCrypto(ctx, input) {
+  const { m, fetch, signal } = ctx;
+  const key = String(input || "btc").toLowerCase().trim();
+  const id = CRYPTO_IDS[key] || CRYPTO_IDS[key.replace(/[^a-z]/g, "")];
+  if (!id) return m.reply("Uso: #crypto <moneda>\nDisponibles: btc, eth, sol, doge, bnb, xrp, ada, dot, ltc, trx, shib, avax");
+  const url = "https://api.coingecko.com/api/v3/simple/price?ids=" + id + "&vs_currencies=usd&include_24hr_change=true";
+  const data = JSON.parse(await fetchText(fetch, signal, url, { headers: { accept: "application/json", "user-agent": "JaneDoeAssistant/1.0" } }));
+  const info = data?.[id];
+  if (!info) throw new Error("sin datos para " + input);
+  const chg = typeof info.usd_24h_change === "number" ? info.usd_24h_change : null;
+  await m.reply("*🪙 " + input.toUpperCase() + "*\n\n*Precio:* $" + Number(info.usd).toLocaleString("en-US") + " USD" + (chg != null ? "\n*24h:* " + (chg >= 0 ? "📈 +" : "📉 ") + chg.toFixed(2) + "%" : ""));
+}
+async function cmdCambio(ctx, input) {
+  const { m, fetch, signal } = ctx;
+  const cmd = String(ctx.m.command || "").toLowerCase();
+  const parts = String(input || "").trim().split(/\s+/).filter(Boolean);
+  let amount = 1, from = "USD", to = "ARS";
+  if (cmd === "dolar") {
+    if (parts[0]) from = parts[0].toUpperCase();
+    if (parts[1]) to = parts[1].toUpperCase();
+  } else {
+    amount = parseFloat(parts[0]);
+    if (!Number.isFinite(amount)) return m.reply("Uso: #cambio <monto> <moneda> [a moneda]\nEjemplo: #cambio 100 USD ARS");
+    if (parts[1]) from = parts[1].toUpperCase();
+    if (parts[2]) to = parts[2].toUpperCase();
+  }
+  const data = JSON.parse(await fetchText(fetch, signal, "https://open.er-api.com/v6/latest/" + encodeURIComponent(from), { headers: { accept: "application/json", "user-agent": "JaneDoeAssistant/1.0" } }));
+  if (data?.result !== "success" || !data.rates) throw new Error("moneda no encontrada: " + from);
+  const rate = data.rates[to];
+  if (!rate) throw new Error("moneda no encontrada: " + to);
+  const total = amount * rate;
+  await m.reply("*💱 Conversión*\n" + amount.toLocaleString("en-US") + " " + from + " = *" + total.toLocaleString("en-US", { maximumFractionDigits: 2 }) + " " + to + "*\n_1 " + from + " = " + Number(rate).toFixed(4) + " " + to + "_");
+}
+
 export default {
   name: "tools",
-  commands: ["ssweb", "translate", "qr", "shorturl", "tempmail", "inbox"],
-  aliases: ["ss", "tr", "short", "tinyurl"],
+  commands: ["ssweb", "translate", "qr", "shorturl", "tempmail", "inbox", "clima", "ip", "calc", "password", "coin", "dado", "github", "crypto", "cambio", "dolar"],
+  aliases: ["ss", "tr", "short", "tinyurl", "weather", "calculadora", "pass", "moneda", "cripto"],
   category: "tools",
-  description: "Capturas web, traductor, código QR, acortador y correo temporal",
-  usage: "ssweb <url> | translate <texto> | qr <texto> | shorturl <url> | tempmail | inbox <correo>",
+  description: "Capturas web, traductor, QR, acortador, correo temporal, clima, IP, calculadora, GitHub, cripto y cambio",
+  usage: "ssweb <url> | translate <texto> | qr <texto> | shorturl <url> | tempmail | inbox <correo> | clima <ciudad> | ip [ip] | calc <operación> | password [largo] | coin | dado [caras] | github <user/repo> | crypto <moneda> | cambio <monto> <de> [a]",
   cooldownMs: 2500,
   timeoutMs: 90000,
   async run(ctx) {
@@ -213,6 +410,15 @@ export default {
       if (cmd === "shorturl" || cmd === "short" || cmd === "tinyurl") return await cmdShort(ctx, input);
       if (cmd === "tempmail") return await cmdTempMail(ctx);
       if (cmd === "inbox") return await cmdInbox(ctx, input);
+      if (cmd === "clima" || cmd === "weather") return await cmdClima(ctx, input);
+      if (cmd === "ip") return await cmdIp(ctx, input);
+      if (cmd === "calc" || cmd === "calculadora") return await cmdCalc(ctx, input);
+      if (cmd === "password" || cmd === "pass") return await cmdPassword(ctx, input);
+      if (cmd === "coin" || cmd === "moneda") return await cmdCoin(ctx);
+      if (cmd === "dado") return await cmdDado(ctx, input);
+      if (cmd === "github") return await cmdGithub(ctx, input);
+      if (cmd === "crypto" || cmd === "cripto") return await cmdCrypto(ctx, input);
+      if (cmd === "cambio" || cmd === "dolar") return await cmdCambio(ctx, input);
     } catch (e) {
       if (ctx.signal?.aborted) throw e;
       console.log("TOOLS-ERROR:" + cmd + " " + e.message);

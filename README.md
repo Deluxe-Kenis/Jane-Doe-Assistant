@@ -336,7 +336,7 @@ Los componentes de terceros conservan sus propias licencias: MBJS/libmochiberry 
 - **Información:** `#ping`, `#speed`, `#goalcmd`, `#owner`, `#creator`
 - **Grupo:** `#welcome`, `#goodbye`, `#antilink`, `#kick`, `#promote`, `#demote`, `#add`, `#groupinfo`, `#ginfo`
 - **Descargas:** `#ttdl`, `#tiktok`, `#tt`, `#yta`, `#ytmp3`, `#ytv`, `#ytmp4`, `#play`, `#ytplay`, `#ytsearch`, `#wall` / `#wallpaper` (fondos 1080p)
-- **Herramientas:** `#google` / `#buscar`, `#wiki`, `#imdb`, `#letra`, `#ssweb` / `#ss`, `#translate` / `#tr`, `#qr`, `#shorturl` / `#short`, `#tempmail`, `#inbox`, `#ai` / `#ia`, `#img` / `#imagen`
+- **Herramientas:** `#google` / `#buscar`, `#wiki`, `#imdb`, `#letra`, `#anime`, `#libros`, `#noticias`, `#significado`, `#ssweb` / `#ss`, `#translate` / `#tr`, `#qr`, `#shorturl` / `#short`, `#tempmail`, `#inbox`, `#clima`, `#ip`, `#calc`, `#password`, `#coin`, `#dado`, `#github`, `#crypto`, `#cambio`, `#dolar`, `#meme`, `#cat` / `#gato`, `#dog` / `#perro`, `#imgsearch` / `#imagenes`, `#ai` / `#ia`, `#code`, `#resumir`, `#img` / `#imagen`
 - **Stickers:** `#s`, `#sticker`
 - **Dueño:** `#update` (con botones de confirmar/omitir)
 - **Dueño (ocultos):** `#self`, `#public`, `#gconly`, `#pconly`, `#mode`, `$ <comando>`

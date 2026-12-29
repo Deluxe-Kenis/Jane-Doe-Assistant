@@ -39,11 +39,11 @@ async function fetchImageBytes(fetch, signal, url, opts = {}) {
 }
 export default {
   name: "ai",
-  commands: ["ai", "img"],
-  aliases: ["ia", "ask", "preguntar", "imagen", "image"],
+  commands: ["ai", "img", "code", "resumir"],
+  aliases: ["ia", "ask", "preguntar", "imagen", "image", "programar", "resumen"],
   category: "tools",
-  description: "Charla con IA y genera imágenes con IA",
-  usage: "ai <pregunta> | img <descripción de la imagen>",
+  description: "Charla con IA, modo código, resúmenes y generación de imágenes",
+  usage: "ai <pregunta> | code <pedido de código> | resumir <texto> | img <descripción de la imagen>",
   cooldownMs: 5000,
   timeoutMs: 150000,
   async run(ctx) {
@@ -61,9 +61,16 @@ export default {
         await m.reply({ type: "image", media: bytes, mimetype: pickMime(bytes), caption: "🎨 *" + input.slice(0, 200) + "*" });
         return;
       }
-      if (cmd === "ai" || cmd === "ia" || cmd === "ask" || cmd === "preguntar") {
-        if (!input) return m.reply("Uso: #ai <pregunta>\nEjemplo: #ai explícame la teoría de la relatividad en 3 frases");
-        const url = "https://text.pollinations.ai/" + encodeURIComponent(input.slice(0, 900)) + "?model=openai";
+      if (cmd === "ai" || cmd === "ia" || cmd === "ask" || cmd === "preguntar" || cmd === "code" || cmd === "programar" || cmd === "resumir" || cmd === "resumen") {
+        if (!input) {
+          if (cmd === "code" || cmd === "programar") return m.reply("Uso: #code <qué programa necesitas>\nEjemplo: #code función en JavaScript para invertir un texto");
+          if (cmd === "resumir" || cmd === "resumen") return m.reply("Uso: #resumir <texto largo>");
+          return m.reply("Uso: #ai <pregunta>\nEjemplo: #ai explícame la teoría de la relatividad en 3 frases");
+        }
+        let prompt = input;
+        if (cmd === "code" || cmd === "programar") prompt = "Actúa como un programador experto. Responde en español con código limpio y una explicación breve. Pedido: " + input;
+        else if (cmd === "resumir" || cmd === "resumen") prompt = "Resume el siguiente texto en español, claro y breve: " + input;
+        const url = "https://text.pollinations.ai/" + encodeURIComponent(prompt.slice(0, 1200)) + "?model=openai";
         const res = await fetch(url, {
           signal,
           maxBytes: 256 * 1024,

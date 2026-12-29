@@ -17,14 +17,24 @@ function cleanUrl(raw) {
   return u;
 }
 async function fetchText(fetch, signal, url, opts = {}) {
-  const res = await fetch(url, {
-    signal,
-    maxBytes: opts.maxBytes || 512 * 1024,
-    timeoutMs: opts.timeoutMs || 25000,
-    headers: opts.headers || {}
-  });
-  if (!res.ok) throw new Error("HTTP " + res.status);
-  return await res.text();
+  let lastErr;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        signal,
+        maxBytes: opts.maxBytes || 512 * 1024,
+        timeoutMs: opts.timeoutMs || 25000,
+        headers: opts.headers || {}
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return await res.text();
+    } catch (e) {
+      lastErr = e;
+      if (signal?.aborted) throw e;
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 700));
+    }
+  }
+  throw lastErr;
 }
 async function cmdGoogle(ctx, query) {
   const { m, fetch, signal } = ctx;
@@ -102,13 +112,91 @@ async function cmdLyrics(ctx, query) {
   if (lyrics.length > MAX) lyrics = lyrics.slice(0, MAX).trimEnd() + "\n\n…(letra recortada)";
   await m.reply("*🎵 " + title + "*" + (artist && artist !== title ? "\n*Artista:* " + artist : "") + "\n\n" + lyrics);
 }
+
+function cleanCdata(s) {
+  return String(s || "").replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, "").trim();
+}
+async function cmdAnime(ctx, query) {
+  const { m, fetch, signal } = ctx;
+  if (!query) return m.reply("Uso: #anime <nombre>\nEjemplo: #anime naruto");
+  const url = "https://kitsu.io/api/edge/anime?filter%5Btext%5D=" + encodeURIComponent(query) + "&page%5Blimit%5D=5";
+  const data = JSON.parse(await fetchText(fetch, signal, url, { maxBytes: 1024 * 1024, headers: { accept: "application/vnd.api+json", "user-agent": "JaneDoeAssistant/1.0" } }));
+  const items = Array.isArray(data?.data) ? data.data : [];
+  if (!items.length) return m.reply("No se encontraron animes para \"" + query + "\".");
+  const lines = ["*🌸 Anime · " + query + "*", ""];
+  items.forEach((it, i) => {
+    const a = it.attributes || {};
+    const title = a.canonicalTitle || a.titles?.en_jp || a.titles?.en || "Sin título";
+    const meta = [a.startDate ? a.startDate.slice(0, 4) : "", a.episodeCount ? a.episodeCount + " eps" : "", a.averageRating ? "★ " + a.averageRating : ""].filter(Boolean).join(" · ");
+    lines.push((i + 1) + ". *" + title + "*" + (meta ? " (" + meta + ")" : ""));
+    if (a.synopsis) lines.push(a.synopsis.replace(/\s+/g, " ").slice(0, 180) + (a.synopsis.length > 180 ? "…" : ""));
+    lines.push("https://kitsu.io/anime/" + (a.slug || it.id));
+    lines.push("");
+  });
+  await m.reply(lines.join("\n").trim());
+}
+async function cmdLibros(ctx, query) {
+  const { m, fetch, signal } = ctx;
+  if (!query) return m.reply("Uso: #libros <título o autor>\nEjemplo: #libros harry potter");
+  const url = "https://openlibrary.org/search.json?q=" + encodeURIComponent(query) + "&limit=5&fields=title,author_name,first_publish_year,key,edition_count";
+  const data = JSON.parse(await fetchText(fetch, signal, url, { maxBytes: 1024 * 1024, headers: { accept: "application/json", "user-agent": "JaneDoeAssistant/1.0" } }));
+  const items = Array.isArray(data?.docs) ? data.docs : [];
+  if (!items.length) return m.reply("No se encontraron libros para \"" + query + "\".");
+  const lines = ["*📖 Libros · " + query + "*", ""];
+  items.forEach((it, i) => {
+    const authors = Array.isArray(it.author_name) ? it.author_name.slice(0, 2).join(", ") : "";
+    const meta = [authors, it.first_publish_year ? String(it.first_publish_year) : "", it.edition_count ? it.edition_count + " ediciones" : ""].filter(Boolean).join(" · ");
+    lines.push((i + 1) + ". *" + (it.title || "Sin título") + "*" + (meta ? "\n" + meta : ""));
+    if (it.key) lines.push("https://openlibrary.org" + it.key);
+    lines.push("");
+  });
+  await m.reply(lines.join("\n").trim());
+}
+async function cmdNoticias(ctx, query) {
+  const { m, fetch, signal } = ctx;
+  const q = query || "actualidad";
+  const url = "https://news.google.com/rss/search?q=" + encodeURIComponent(q) + "&hl=es&gl=ES&ceid=ES:es";
+  const xml = await fetchText(fetch, signal, url, { maxBytes: 1024 * 1024, headers: { accept: "application/rss+xml,application/xml,text/xml", "user-agent": "Mozilla/5.0" } });
+  const items = [];
+  const re = /<item>([\s\S]*?)<\/item>/g;
+  let mm;
+  while ((mm = re.exec(xml)) && items.length < 6) {
+    const it = mm[1];
+    const title = decodeHtml(cleanCdata((it.match(/<title>([\s\S]*?)<\/title>/) || [])[1] || ""));
+    const link = cleanCdata((it.match(/<link>([\s\S]*?)<\/link>/) || [])[1] || "");
+    const src = decodeHtml(cleanCdata((it.match(/<source[^>]*>([\s\S]*?)<\/source>/) || [])[1] || ""));
+    if (title) items.push({ title, link, src });
+  }
+  if (!items.length) return m.reply("No se encontraron noticias para \"" + q + "\".");
+  const lines = ["*📰 Noticias · " + q + "*", ""];
+  items.forEach((it, i) => {
+    lines.push((i + 1) + ". *" + it.title + "*" + (it.src ? "\n_" + it.src + "_" : ""));
+    if (it.link) lines.push(it.link);
+    lines.push("");
+  });
+  await m.reply(lines.join("\n").trim());
+}
+async function cmdSignificado(ctx, query) {
+  const { m, fetch, signal } = ctx;
+  if (!query) return m.reply("Uso: #significado <palabra>\nEjemplo: #significado casa");
+  const url = "https://es.wiktionary.org/w/api.php?action=query&prop=extracts&explaintext=1&titles=" + encodeURIComponent(query) + "&format=json&utf8=1&redirects=1";
+  const data = JSON.parse(await fetchText(fetch, signal, url, { headers: { accept: "application/json", "user-agent": "JaneDoeAssistant/1.0" } }));
+  const pages = data?.query?.pages || {};
+  const page = Object.values(pages)[0];
+  let text = String(page?.extract || "").trim();
+  if (!text || text.includes("puede referirse a")) return m.reply("No se encontró el significado de \"" + query + "\" en Wikcionario.");
+  text = text.replace(/\n{2,}/g, "\n").replace(/\n(={2,}[^\n]+={2,})\n/g, "\n*$1*\n").trim();
+  if (text.length > 1600) text = text.slice(0, 1600).trimEnd() + "…";
+  await m.reply("*📚 " + (page?.title || query) + "*\n\n" + text);
+}
+
 export default {
   name: "search",
-  commands: ["google", "wiki", "imdb", "letra"],
-  aliases: ["buscar", "search", "wikipedia", "lyrics"],
+  commands: ["google", "wiki", "imdb", "letra", "anime", "libros", "noticias", "significado"],
+  aliases: ["buscar", "search", "wikipedia", "lyrics", "libro", "noticia"],
   category: "tools",
-  description: "Búsquedas web, Wikipedia, IMDb y letras de canciones",
-  usage: "google <texto> | wiki <tema> | imdb <título> | letra <canción>",
+  description: "Búsquedas web, Wikipedia, IMDb, letras, anime, libros, noticias y diccionario",
+  usage: "google <texto> | wiki <tema> | imdb <título> | letra <canción> | anime <nombre> | libros <título> | noticias <tema> | significado <palabra>",
   cooldownMs: 2500,
   timeoutMs: 60000,
   async run(ctx) {
@@ -119,6 +207,10 @@ export default {
       if (cmd === "wiki" || cmd === "wikipedia") return await cmdWiki(ctx, input);
       if (cmd === "imdb") return await cmdImdb(ctx, input);
       if (cmd === "letra" || cmd === "lyrics") return await cmdLyrics(ctx, input);
+      if (cmd === "anime") return await cmdAnime(ctx, input);
+      if (cmd === "libros" || cmd === "libro") return await cmdLibros(ctx, input);
+      if (cmd === "noticias" || cmd === "noticia") return await cmdNoticias(ctx, input);
+      if (cmd === "significado") return await cmdSignificado(ctx, input);
     } catch (e) {
       if (ctx.signal?.aborted) throw e;
       console.log("SEARCH-ERROR:" + cmd + " " + e.message);
