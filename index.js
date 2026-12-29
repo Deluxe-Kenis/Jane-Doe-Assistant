@@ -5,6 +5,8 @@ const path = require('path');
 const dir = __dirname;
 const bin = path.join(dir, 'takashi-bot');
 const config = path.join(dir, 'takashi.json');
+const helperBin = path.join(dir, 'bin');
+const ffmpegWrapper = path.join(helperBin, 'ffmpeg');
 
 // #update sale con std.exit(3) para pedirle al supervisor que relance el binario.
 const RESTART_CODE = 3;
@@ -26,7 +28,29 @@ if (process.platform !== 'linux' || process.arch !== 'x64') {
   process.exit(1);
 }
 
+try { if (fs.existsSync(ffmpegWrapper)) fs.chmodSync(ffmpegWrapper, 0o755); } catch {}
+
+function findRealFfmpeg() {
+  const dirs = String(process.env.PATH || '').split(path.delimiter);
+  for (const d of dirs) {
+    if (!d || path.resolve(d) === path.resolve(helperBin)) continue;
+    const cand = path.join(d, 'ffmpeg');
+    try {
+      if (!fs.statSync(cand).isFile()) continue;
+      fs.accessSync(cand, fs.constants.X_OK);
+      return cand;
+    } catch {}
+  }
+  return null;
+}
+
 const env = { ...process.env, TAKASHI_BASE_DIR: dir };
+// El ffmpeg del host tiene un filtro mal escapado; nuestro envoltorio lo corrige.
+if (fs.existsSync(ffmpegWrapper)) {
+  env.PATH = helperBin + path.delimiter + (process.env.PATH || '');
+  const realFfmpeg = findRealFfmpeg();
+  if (realFfmpeg) env.TAKASHI_REAL_FFMPEG = realFfmpeg;
+}
 
 let child = null;
 let stopping = false;

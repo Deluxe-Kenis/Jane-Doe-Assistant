@@ -1,0 +1,57 @@
+#!/usr/bin/env node
+// Envoltorio de ffmpeg para takashi-bot.
+// El binario host llama a:
+//   ffmpeg -vf scale=min\(64\,iw\):-2 ...
+// sin comillas; el shell se come los '\' y ffmpeg recibe scale=min(64,iw):-2,
+// que falla con "No such filter: 'iw):-2'" (exit 8) y deja los thumbnails en 0 bytes.
+// Este envoltorio reescapa la coma y llama al ffmpeg real.
+const { spawnSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const self = fs.realpathSync(__filename);
+const selfDir = path.dirname(self);
+
+function isExecutable(p) {
+  try {
+    const st = fs.statSync(p);
+    if (!st.isFile()) return false;
+    fs.accessSync(p, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function findRealFfmpeg() {
+  const env = process.env.TAKASHI_REAL_FFMPEG;
+  if (env && isExecutable(env) && fs.realpathSync(env) !== self) return env;
+  const dirs = String(process.env.PATH || '').split(path.delimiter);
+  for (const d of dirs) {
+    if (!d) continue;
+    const cand = path.join(d, 'ffmpeg');
+    if (!isExecutable(cand)) continue;
+    try { if (fs.realpathSync(cand) === self) continue; } catch { continue; }
+    return cand;
+  }
+  return null;
+}
+
+function fixFilter(arg) {
+  // scale=min(64,iw):-2  ->  scale=min(64\,iw):-2
+  return arg.replace(/(scale=min\()([^,()]+),([^()]+)\)/i, '$1$2\\,$3)');
+}
+
+const real = findRealFfmpeg();
+if (!real) {
+  console.error('[bin/ffmpeg] No se encontró el ffmpeg real en PATH.');
+  process.exit(127);
+}
+
+const args = process.argv.slice(2).map(fixFilter);
+const res = spawnSync(real, args, { stdio: 'inherit' });
+if (res.error) {
+  console.error('[bin/ffmpeg] ' + res.error.message);
+  process.exit(127);
+}
+process.exit(typeof res.status === 'number' ? res.status : 1);
