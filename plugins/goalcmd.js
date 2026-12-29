@@ -701,14 +701,27 @@ export default {
   timeoutMs: 180000,
   async run({ m, argv, registry, config, signal }) {
     const goal = 1000;
-    const categoriesAll = registry.visibleCategories();
+    const VIRTUAL_GROUPS = { search: "tools", tools: "tools", images: "tools", ai: "ai", games: "fun" };
+    const map = new Map();
+    const seenPlugins = new Set();
+    for (const c of registry.visibleCategories()) {
+      for (const p of registry.byCategory(c) || []) {
+        const key = String(p.name || p.commands?.[0] || "") + "|" + (p.commands || []).join(",");
+        if (seenPlugins.has(key)) continue;
+        seenPlugins.add(key);
+        const target = VIRTUAL_GROUPS[p.name] || c;
+        if (!map.has(target)) map.set(target, []);
+        map.get(target).push(p);
+      }
+    }
+    const categoriesAll = Array.from(map.keys()).filter((c) => (map.get(c) || []).length > 0);
     const catRows = [];
     const seen = new Set();
     let totalCommands = 0;
     let pluginsCount = 0;
     const LABELS = { general: "General", info: "Información", owner: "Dueño", group: "Grupo", download: "Descargas", tools: "Herramientas", ai: "IA", fun: "Juegos", maker: "Stickers" };
     for (const cat of categoriesAll) {
-      const plist = registry.byCategory(cat) || [];
+      const plist = map.get(cat) || [];
       let count = 0;
       for (const p of plist) {
         pluginsCount++;

@@ -39,6 +39,27 @@ const sortCategories = (list) => [...list].sort((a, b) => {
   if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
   return a.localeCompare(b);
 });
+const VIRTUAL_GROUPS = { search: "tools", tools: "tools", images: "tools", ai: "ai", games: "fun" };
+function makeRegistryView(registry) {
+  const map = new Map();
+  const seen = new Set();
+  for (const cat of registry.visibleCategories()) {
+    for (const p of registry.byCategory(cat) || []) {
+      const key = String(p.name || p.commands?.[0] || "") + "|" + (p.commands || []).join(",");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const target = VIRTUAL_GROUPS[p.name] || cat;
+      if (!map.has(target)) map.set(target, []);
+      map.get(target).push(p);
+    }
+  }
+  const cats = Array.from(map.keys()).filter((c) => (map.get(c) || []).length > 0);
+  return {
+    visibleCategories: () => cats,
+    byCategory: (tag) => map.get(tag) || [],
+    find: (tag) => registry.find(tag)
+  };
+}
 function resolveTag(raw, categories) {
   const key = normalize(raw);
   if (!key) return null;
@@ -828,13 +849,14 @@ export default {
   usage: "menu [categoría]",
   async run({ m, registry, argv, usedPrefix, uptimeMs, memory, config, signal }) {
     const prefix = usedPrefix || "#";
-    const categories = sortCategories(registry.visibleCategories());
+    const view = makeRegistryView(registry);
+    const categories = sortCategories(view.visibleCategories());
     const tag = argv[0];
     if (tag) {
       const resolved = resolveTag(tag, categories) || normalize(tag);
-      return sendCategory(m, registry, prefix, resolved, config, categories, signal);
+      return sendCategory(m, view, prefix, resolved, config, categories, signal);
     }
-    const visible = categories.reduce((n, c) => n + registry.byCategory(c).length, 0);
+    const visible = categories.reduce((n, c) => n + view.byCategory(c).length, 0);
     const heapMb = (memory().memoryUsedSize / 1048576).toFixed(1);
     const exampleCat = categories.includes("download") ? "download" : (categories[0] || "general");
     const caption = [
