@@ -331,9 +331,10 @@ export default {
       // Texto primero: si el host se cuelga generando el thumbnail
       // de la imagen, el link ya llegó igual.
       await m.reply(body);
+      // PRUEBA DIAGNÓSTICA: forzar media/menu.jpg para aislar si es el banner o m.buttons+media
       let banner = null;
       try {
-        banner = await getBannerPath(baseDir, signal);
+        banner = "media/menu.jpg";
       } catch (e) {
         console.log("UPLOAD-BANNER-ERROR:" + e.message);
       }
