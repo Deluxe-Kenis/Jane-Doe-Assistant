@@ -272,14 +272,20 @@ export default {
         "*Link directo:*",
         result.url
       ].join("\n");
+      // El link va siempre en un mensaje normal: algunos clientes no muestran el
+      // cuerpo de los mensajes interactivos, solo los botones.
+      await m.reply(body);
       const buttons = [
         { type: "cta_copy", display_text: "📋 Copiar link", id: "copiar", copy_code: result.url },
         { type: "cta_url", display_text: "🌐 Abrir", id: "abrir", url: result.url },
         { type: "quick_reply", display_text: "⬆️ Subir otro", id: prefix + "upload" }
       ];
-      await m.buttons({ title: "Kadokun Cloud", footer: "Subida completada", body, buttons })
-        .catch(() => m.buttons({ title: "Kadokun Cloud", body, buttons: [buttons[2]] }))
-        .catch(() => m.reply(body));
+      await m.buttons({
+        title: "Kadokun Cloud · Link listo",
+        footer: result.url,
+        body: "Toca para copiar o abrir el enlace:",
+        buttons
+      }).catch(() => {});
     } catch (e) {
       if (signal?.aborted) throw e;
       console.log("UPLOAD-ERROR:" + e.message);
