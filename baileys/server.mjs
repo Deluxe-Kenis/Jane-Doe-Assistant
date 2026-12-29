@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createMbjsFetch } from "./shims/fetch.mjs";
 import { setExitHandler } from "./shims/std.mjs";
+import { createSubbotManager } from "./subbots-manager.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CATEGORY_ORDER = ["general", "info", "owner", "group", "download", "tools", "ai", "logos", "anime", "fun", "maker"];
@@ -84,7 +85,7 @@ export function loadConfig(baseDir) {
   return cfg;
 }
 
-export async function loadPlugins(baseDir, config, log = console.log) {
+export async function loadPlugins(baseDir, config, log = console.log, instanceTag = "") {
   const dir = path.resolve(baseDir, config.pluginsDir || "plugins");
   let files = [];
   try {
@@ -105,7 +106,8 @@ export async function loadPlugins(baseDir, config, log = console.log) {
     }
     let mod;
     try {
-      mod = await import(pathToFileURL(full).href + "?v=" + Math.floor(stat.mtimeMs));
+      const tag = instanceTag ? "&i=" + encodeURIComponent(instanceTag) : "";
+      mod = await import(pathToFileURL(full).href + "?v=" + Math.floor(stat.mtimeMs) + tag);
     } catch (e) {
       log("PLUGIN-ERROR:" + file + ": " + (e?.message || e));
       continue;
@@ -340,7 +342,7 @@ function convertContextInfo(ci) {
 }
 
 // ---------- Host ----------
-export function createHost({ config, baseDir, plugins, registry, downloadContent, log = console.log }) {
+export function createHost({ config, baseDir, plugins, registry, downloadContent, log = console.log, instance = null, modeFile = null, subbots = null }) {
   const mbFetch = createMbjsFetch({});
   const authDir = path.join(baseDir, config.authDir || "baileys-auth");
 
@@ -350,6 +352,9 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
   let startedAt = Date.now();
   let activeRuns = 0;
   let shuttingDown = false;
+  let subbotsApi = subbots;
+  let instanceInfo = instance;
+  let lastOwnerChat = "";
 
   const metaCache = new Map(); // chat -> { meta, at }
   const lidToPnCache = new Map(); // lid user -> pn jid
@@ -367,8 +372,8 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
   const ownerExtras = Array.isArray(config.owner?.extra) ? config.owner.extra : config.owner?.extra ? [config.owner.extra] : [];
   for (const x of ownerExtras) addOwnerDigits(x);
 
-  // ----- mode.json -----
-  const modePath = path.join(baseDir, "mode.json");
+  // ----- mode.json (por instancia: principal o subbot) -----
+  const modePath = modeFile ? path.resolve(modeFile) : path.join(baseDir, "mode.json");
   let modeState = { self: false, gconly: false, pconly: false };
   try {
     const raw = JSON.parse(fs.readFileSync(modePath, "utf8"));
@@ -378,8 +383,9 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
   } catch {}
   function saveMode() {
     try {
+      fs.mkdirSync(path.dirname(modePath), { recursive: true, mode: 0o700 });
       const tmp = modePath + ".tmp";
-      fs.writeFileSync(tmp, JSON.stringify(modeState) + "\n");
+      fs.writeFileSync(tmp, JSON.stringify(modeState) + "\n", { mode: 0o600 });
       fs.renameSync(tmp, modePath);
     } catch (e) {
       log("MODE-SAVE-ERROR:" + (e?.message || e));
@@ -1015,6 +1021,8 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
       registry,
       client: clientApi,
       mode: modeApi,
+      subbots: subbotsApi,
+      instance: instanceInfo || { id: "main", isMain: true, label: config.bot?.name || "Principal", phone: digitsOf(config.bot?.number || "") },
       fetch: mbFetch,
       downloadMedia: (protoObj, opts = {}) => downloadMedia(protoObj, opts, raw, ctx.signal),
       signal: null,
@@ -1096,6 +1104,7 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
     }
 
     const owner = isOwnerIdentity(ident, key);
+    if (owner && !isGroup) lastOwnerChat = chat;
     const state = { raw, key, chat, inner, parsed, text, isGroup, ident };
     const baseCtx = buildCtx(state, { text, command: "", args: "", argv: [], usedPrefix: "", isOwner: owner, startedAt: receivedAt, queuedMs: 0 });
 
@@ -1252,6 +1261,8 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
       client: clientApi,
       registry,
       mode: modeApi,
+      subbots: subbotsApi,
+      instance: instanceInfo || { id: "main", isMain: true, label: config.bot?.name || "Principal", phone: digitsOf(config.bot?.number || "") },
       event,
       isGroup: true,
       fetch: mbFetch,
@@ -1287,7 +1298,11 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
     registry,
     modeState: () => ({ ...modeState }),
     markStarted: () => { startedAt = Date.now(); },
-    shutdown: () => { shuttingDown = true; }
+    shutdown: () => { shuttingDown = true; },
+    setSubbots: (api) => { subbotsApi = api; },
+    setInstance: (info) => { instanceInfo = info; },
+    getInstance: () => instanceInfo,
+    getOwnerChat: () => lastOwnerChat || (config.ownerJids && config.ownerJids[0]) || ""
   };
 }
 
@@ -1323,24 +1338,73 @@ export async function main() {
     plugins,
     registry,
     downloadContent: downloadContentFromMessage,
-    log: (m) => console.log(m)
+    log: (m) => console.log(m),
+    instance: {
+      id: "main",
+      isMain: true,
+      label: config.bot?.name || "Principal",
+      phone: digitsOf(config.bot?.number || config.pairing?.number || "")
+    }
   });
 
   let closing = false;
   let reconnecting = false;
   let currentSock = null;
-
-  setExitHandler((code) => {
-    console.log("HOST-EXIT:" + code);
-    closing = true;
-    try { currentSock?.end?.(undefined); } catch {}
-    setTimeout(() => process.exit(Number(code) || 0), 800);
-  });
+  let manager = null;
 
   function makeLogger() {
     if (!pino) return undefined;
     return pino({ level: process.env.BAILEYS_LOG_LEVEL || "silent" });
   }
+
+  async function notifyOwner(text) {
+    try {
+      const jid = host.getOwnerChat?.() || (config.ownerJids && config.ownerJids[0]) || "";
+      if (!jid || !host.getSock()) return;
+      await host.sendContent(jid, { type: "text", text });
+    } catch (e) {
+      console.log("NOTIFY-OWNER-ERROR:" + (e?.message || e));
+    }
+  }
+
+  async function createSubbotInstance(id, label, meta = {}) {
+    const subLog = (m) => {
+      if (/^PLUGIN-(ERROR|WARN)/.test(m)) console.log("SUBBOT-LOAD[" + id + "]:" + m);
+    };
+    const subPlugins = await loadPlugins(baseDir, config, subLog, "sub-" + id);
+    const subRegistry = createRegistry(subPlugins);
+    const subHost = createHost({
+      config,
+      baseDir,
+      plugins: subPlugins,
+      registry: subRegistry,
+      downloadContent: downloadContentFromMessage,
+      log: (m) => console.log("SUBBOT[" + id + "]:" + m),
+      instance: { id, isMain: false, label, phone: id },
+      modeFile: meta.modeFile || path.join(baseDir, (config.subbots?.dir) || "subbots", id, "mode.json"),
+      subbots: manager?.api || null
+    });
+    return { host: subHost, plugins: subPlugins, registry: subRegistry };
+  }
+
+  manager = createSubbotManager({
+    baseDir,
+    config,
+    baileys,
+    createInstance: createSubbotInstance,
+    makeLogger,
+    log: (m) => console.log(m),
+    notifyOwner
+  });
+  host.setSubbots(manager.api);
+
+  setExitHandler((code) => {
+    console.log("HOST-EXIT:" + code);
+    closing = true;
+    try { manager?.stopAll?.(); } catch {}
+    try { currentSock?.end?.(undefined); } catch {}
+    setTimeout(() => process.exit(Number(code) || 0), 800);
+  });
 
   async function connect() {
     if (reconnecting || closing) return;
@@ -1413,8 +1477,7 @@ export async function main() {
       }
 
       sock.ev.on("connection.update", (update) => {
-        const { connection, lastDisconnect, qr } = update || {};
-        if (qr) console.log("QR:" + qr);
+        const { connection, lastDisconnect } = update || {};
         if (connection === "open") {
           reconnecting = false;
           host.attachSock(sock);
@@ -1461,6 +1524,7 @@ export async function main() {
     if (closing) return;
     closing = true;
     console.log("[Jane Doe/Baileys] " + sig + " recibido, cerrando...");
+    try { manager?.stopAll?.(); } catch {}
     try { currentSock?.end?.(undefined); } catch {}
     setTimeout(() => process.exit(0), 1500);
   };
@@ -1474,6 +1538,7 @@ export async function main() {
   });
 
   await connect();
+  manager.init();
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

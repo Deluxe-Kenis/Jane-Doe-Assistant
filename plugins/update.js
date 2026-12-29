@@ -112,7 +112,7 @@ function detailCard(info, state, config, status) {
     "*⌜ Detalles de la actualización ⌟*",
     "• Se actualiza `plugins/`, `baileys/` (host Node + Baileys), `scraper/`, `media/` y `lib/`",
     "• Se guardan copias: `plugins.bak` y `baileys.bak`",
-    "• *NO* se tocan `takashi.json`, `baileys-auth/`, `session/`, `mode.json`, `welcome.json`, `antilink.json` ni `update-state.json`",
+    "• *NO* se tocan `takashi.json`, `baileys-auth/`, `subbots/`, `session/`, `mode.json`, `welcome.json`, `antilink.json` ni `update-state.json`",
     "• El bot se reinicia solo al terminar (systemd relanza el host Baileys)",
     "",
     "Selecciona una opción:"

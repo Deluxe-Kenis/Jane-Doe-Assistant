@@ -1,8 +1,58 @@
 # Jane Doe Assistant — Manual de usuario
 
-Basado en **Takashi** (MBJS/libmochiberry), traducido y personalizado al español.
+Basado en **Takashi** (MBJS/libmochiberry), traducido y personalizado al español, y migrado a un **host propio en Node + Baileys**.
 
-Es un bot de WhatsApp que funciona como **un único programa pequeño** en Linux. **No** necesita Node.js ni `npm install`. Si puedes copiar archivos y escribir unos pocos comandos, puedes ejecutarlo.
+> **Host actual: Baileys (`baileys/server.mjs`).** Ya no se usa el binario `takashi-bot`: el bot corre con Node 20+ y `@whiskeysockets/baileys`, cargando los mismos plugins de `plugins/`. Incluye botones interactivos, stickers con sonido, manejo de LID y **subbots** administrables por el dueño.
+
+## Puesta en marcha (host Baileys)
+
+```sh
+# En la carpeta del proyecto
+cd baileys && npm install && cd ..
+cp takashi.example.json takashi.json   # completa tus números si aún no existe
+node baileys/server.mjs                # o usa el servicio systemd
+```
+
+El emparejamiento usa código por teléfono (`pairing.mode: "code"` y `pairing.number` en `takashi.json`). La sesión principal se guarda en `baileys-auth/` (no la subas a GitHub).
+
+---
+
+## Subbots (sesiones adicionales)
+
+El dueño puede agregar **subbots**: otros números de WhatsApp vinculados al mismo host, con su propia sesión, su propio modo (`#self`, `#gconly`, `#pconly`) y los mismos plugins del bot principal. Se administran solo desde el número del dueño (`owner`).
+
+| Comando | Qué hace |
+| --- | --- |
+| `#subbots` | Abre el panel de subbots con estado y botones |
+| `#subbot agregar <número> [nombre]` | Agrega un subbot y devuelve el código de vinculación |
+| `#subbot ver <id>` | Muestra estado, sesión y acciones de un subbot |
+| `#subbot codigo <id>` | Genera un código de vinculación nuevo si venció |
+| `#subbot reparar <id>` | Cierra la sesión actual, desvincula y genera una sesión nueva |
+| `#subbot reconectar <id\|todos>` | Reconecta uno o todos los subbots |
+| `#subbot iniciar <id>` / `#subbot detener <id>` | Activa o detiene un subbot |
+| `#subbot renombrar <id> <nombre>` | Cambia el nombre del subbot |
+| `#subbot eliminar <id> confirmar` | Desvincula y borra la sesión y carpeta del subbot |
+| `#subbot estado` | Resumen general de subbots y del host |
+
+**Sesiones y reconexión:**
+- Cada subbot guarda su sesión en `subbots/<id>/auth/` (carpeta privada, permisos `700`); el registro está en `subbots/subbots.json` (escritura atómica y respaldo `.bak`, permisos `600`). Toda la carpeta `subbots/` está en `.gitignore`.
+- Reconexión automática con **backoff exponencial** (2 s hasta 60 s, configurable) y límite de intentos (`maxReconnectAttempts`, por defecto 12).
+- **Watchdog** que detecta sockets cerrados y fuerza reconexión.
+- Si WhatsApp cierra la sesión (`401 loggedOut`), el subbot se desactiva, se borra su sesión y se avisa al dueño por privado; se repara con `#subbot reparar <id>`.
+- Si la sesión es reemplazada por otra instancia (`440`), se detiene para evitar conflictos y se notifica al dueño.
+- Si `creds.json` está dañado, se archiva como `auth.corrupt-*` y se pide vinculación nueva automáticamente.
+- Límite por defecto: 10 subbots. Configurable en `takashi.json`:
+
+```json
+"subbots": {
+  "max": 10,
+  "maxReconnectAttempts": 12,
+  "baseBackoffMs": 2000,
+  "maxBackoffMs": 60000
+}
+```
+
+> Las instrucciones antiguas basadas en `takashi-bot` se conservan más abajo como referencia histórica del host anterior.
 
 ---
 
@@ -177,7 +227,8 @@ Los comandos empiezan con `#` en esta versión. Algunos para probar:
 | `#play <canción>` | Busca en YouTube y envía el audio |
 | `#yta <enlace>` | Descarga audio de YouTube |
 | `#ytv <enlace>` | Descarga video de YouTube |
-| `#s` | Responde a una imagen/GIF/video corto para hacer un sticker |
+| `#s` / `#sticker` / `#sa` | Responde a una imagen/GIF/video corto para hacer un sticker (los videos de hasta 10 s llevan sonido en el host Baileys) |
+| `#subbots` / `#subbot` | Panel y administración de subbots (solo dueño) |
 | `#groupinfo` | Muestra información del grupo (dentro de un grupo) |
 
 Escribe `#menu <comando>` para ver la ayuda de un comando, por ejemplo `#menu ping`.

@@ -24,5 +24,11 @@
   "features": {
     "autoRead": true,
     "history": true
+  },
+  "subbots": {
+    "max": 10,
+    "maxReconnectAttempts": 12,
+    "baseBackoffMs": 2000,
+    "maxBackoffMs": 60000
   }
 }

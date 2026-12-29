@@ -4,6 +4,7 @@ takashi-state.sqlite*
 *.sqlite-*
 session/
 baileys-auth/
+subbots/
 node_modules/
 baileys/node_modules/
 baileys.bak/
