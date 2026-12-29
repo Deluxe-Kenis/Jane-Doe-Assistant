@@ -177,7 +177,7 @@ async function uploadWithFetch(fetch, signal, bytes, fileName, mime, expire) {
   return parseResponse(await res.text());
 }
 let bannerPath = null;
-async function getBannerPath(baseDir) {
+async function getBannerPath(baseDir, signal) {
   if (bannerPath) return bannerPath;
   const target = baseDir + "/media/kadokun-banner.png";
   try {
@@ -320,7 +320,7 @@ export default {
       ];
       const baseDir = ctx.config?.baseDir || ".";
       try {
-        const banner = await getBannerPath(baseDir);
+        const banner = await getBannerPath(baseDir, signal);
         await m.reply({
           type: "image",
           media: banner,
