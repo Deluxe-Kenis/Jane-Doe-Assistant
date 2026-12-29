@@ -72,7 +72,8 @@ const GLYPHS = {
   "_": "...../...../...../...../...../...../#####",
   "=": "...../...../#####/...../#####/...../.....",
   "@": ".###./#...#/#.###/#.#.#/#.###/#..../.###.",
-  "*": "...../#.#.#/.###./#####/.###./#.#.#/....."
+  "*": "...../#.#.#/.###./#####/.###./#.#.#/.....",
+  "·": "...../...../...../..#../..#../...../....."
 };
 
 const GLYPH_CACHE = new Map();
@@ -95,7 +96,7 @@ function cleanText(text) {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toUpperCase()
-    .replace(/[^A-Z0-9 .,:+\-/()!?%_=@*]/g, "?");
+    .replace(/[^A-Z0-9 .,:+\-/()!?%_=@*·]/g, "?");
 }
 
 function parseColor(hex) {
@@ -202,128 +203,320 @@ class Canvas {
   }
 }
 
+function line(cv, x0, y0, x1, y1, c, t = 1, a = 1) {
+  x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+  const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  for (let guard = 0; guard < 5000; guard++) {
+    for (let oy = 0; oy < t; oy++) for (let ox = 0; ox < t; ox++) cv.set(x0 + ox, y0 + oy, c, a);
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = 2 * err;
+    if (e2 > -dy) { err -= dy; x0 += sx; }
+    if (e2 < dx) { err += dx; y0 += sy; }
+  }
+}
+function dot(cv, cx, cy, r, c, a = 1) {
+  for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
+    if (x * x + y * y <= r * r + 0.5) cv.set(cx + x, cy + y, c, a);
+  }
+}
+function ring(cv, cx, cy, r, c, t = 1.6, a = 1) {
+  const r2 = r + t, ri = r - t;
+  for (let y = -r2; y <= r2; y++) for (let x = -r2; x <= r2; x++) {
+    const d = Math.sqrt(x * x + y * y);
+    if (d <= r2 && d >= ri) cv.set(cx + x, cy + y, c, a);
+  }
+}
+function poly(cv, pts, c, a = 1) {
+  let minY = Infinity, maxY = -Infinity;
+  for (const p of pts) { if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1]; }
+  minY = Math.floor(minY); maxY = Math.ceil(maxY);
+  for (let y = minY; y <= maxY; y++) {
+    const xs = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p1 = pts[i], p2 = pts[(i + 1) % pts.length];
+      if ((p1[1] <= y && p2[1] > y) || (p2[1] <= y && p1[1] > y)) {
+        xs.push(p1[0] + (y - p1[1]) * (p2[0] - p1[0]) / (p2[1] - p1[1]));
+      }
+    }
+    xs.sort((m, n) => m - n);
+    for (let i = 0; i + 1 < xs.length; i += 2) cv.hline(Math.round(xs[i]), Math.round(xs[i + 1]), y, c, a);
+  }
+}
+function iconBolt(cv, cx, cy, s, c) {
+  const pts = [[0.22, -1], [-0.52, 0.08], [-0.06, 0.08], [-0.22, 1], [0.52, -0.12], [0.06, -0.12]]
+    .map(([x, y]) => [cx + x * s, cy + y * s]);
+  poly(cv, pts, c);
+}
+function iconSpark(cv, cx, cy, s, c) {
+  const pts = [];
+  for (let i = 0; i < 8; i++) {
+    const a = (Math.PI / 4) * i - Math.PI / 2;
+    const r = i % 2 === 0 ? s : s * 0.34;
+    pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+  }
+  poly(cv, pts, c);
+}
+function iconBars(cv, cx, cy, s, c) {
+  const hs = [0.38, 0.66, 1];
+  for (let i = 0; i < 3; i++) {
+    const bw = Math.max(2, Math.round(s * 0.24));
+    const bh = Math.max(3, Math.round(s * hs[i]));
+    cv.roundRect(cx - s + i * (bw + Math.max(1, Math.round(s * 0.16))), cy + s - bh, bw, bh, 1, c, 1);
+  }
+}
+function iconClock(cv, cx, cy, s, c) {
+  ring(cv, cx, cy, Math.round(s * 0.78), c, Math.max(1, s * 0.18));
+  line(cv, cx, cy, cx, cy - Math.round(s * 0.45), c, Math.max(1, Math.round(s * 0.16)));
+  line(cv, cx, cy, cx + Math.round(s * 0.36), cy + Math.round(s * 0.16), c, Math.max(1, Math.round(s * 0.16)));
+}
+function iconChip(cv, cx, cy, s, c) {
+  const t = Math.max(1, Math.round(s * 0.2));
+  const w = Math.round(s * 1.35), h = Math.round(s * 1.35);
+  cv.roundRect(cx - w / 2, cy - h / 2, w, t, 0, c, 1);
+  cv.roundRect(cx - w / 2, cy + h / 2 - t, w, t, 0, c, 1);
+  cv.roundRect(cx - w / 2, cy - h / 2, t, h, 0, c, 1);
+  cv.roundRect(cx + w / 2 - t, cy - h / 2, t, h, 0, c, 1);
+  cv.rect(cx - t / 2, cy - t / 2, t, t, c, 1);
+  for (const dx of [-0.35, 0, 0.35]) {
+    const px = Math.round(cx + dx * w);
+    cv.rect(px, cy - h / 2 - Math.round(s * 0.3), Math.max(1, t - 1), Math.round(s * 0.3), c, 1);
+    cv.rect(px, cy + h / 2, Math.max(1, t - 1), Math.round(s * 0.3), c, 1);
+  }
+}
+function iconDiamond(cv, cx, cy, s, c) {
+  cv.diamond(cx, cy, Math.round(s), c);
+}
+function iconGlobe(cv, cx, cy, s, c) {
+  ring(cv, cx, cy, Math.round(s), c, Math.max(1, s * 0.16));
+  line(cv, cx - s, cy, cx + s, cy, c, 1);
+  line(cv, cx, cy - s, cx, cy + s, c, 1);
+}
+
+function softBlob(cv, cx, cy, r, col, strength) {
+  for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(cv.h - 1, Math.ceil(cy + r)); y++) {
+    for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(cv.w - 1, Math.ceil(cx + r)); x++) {
+      const dx = x - cx, dy = y - cy;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= r * r) continue;
+      const a = strength * Math.pow(1 - d2 / (r * r), 1.6);
+      cv.set(x, y, col, a);
+    }
+  }
+}
+function ribbon(cv, baseY, amp, freq, phase, thick, col, alpha) {
+  for (let x = 0; x < cv.w; x++) {
+    const yc = baseY + amp * Math.sin(x * freq + phase);
+    for (let dy = -thick; dy <= thick; dy++) {
+      const y = Math.round(yc + dy);
+      if (y < 0 || y >= cv.h) continue;
+      const t = 1 - Math.abs(dy) / (thick + 1);
+      cv.set(x, y, col, alpha * t * t);
+    }
+  }
+}
+
+function upscaleLayer(src, w, h) {
+  const out = new Canvas(w, h);
+  const sw = src.w, sh = src.h, sp = src.px, dp = out.px;
+  const x0s = new Int32Array(w), x1s = new Int32Array(w), txs = new Float32Array(w);
+  for (let x = 0; x < w; x++) {
+    const fx = Math.max(0, Math.min(sw - 1.001, ((x + 0.5) / w) * sw - 0.5));
+    const ix = Math.floor(fx);
+    x0s[x] = ix; x1s[x] = Math.min(sw - 1, ix + 1); txs[x] = fx - ix;
+  }
+  for (let y = 0; y < h; y++) {
+    const fy = Math.max(0, Math.min(sh - 1.001, ((y + 0.5) / h) * sh - 0.5));
+    const iy = Math.floor(fy), iy1 = Math.min(sh - 1, iy + 1), ty = fy - iy;
+    for (let x = 0; x < w; x++) {
+      const x0 = x0s[x], x1 = x1s[x], tx = txs[x];
+      const i00 = (iy * sw + x0) * 3, i10 = (iy * sw + x1) * 3;
+      const i01 = (iy1 * sw + x0) * 3, i11 = (iy1 * sw + x1) * 3;
+      const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+      const di = (y * w + x) * 3;
+      dp[di] = Math.round(sp[i00] * w00 + sp[i10] * w10 + sp[i01] * w01 + sp[i11] * w11);
+      dp[di + 1] = Math.round(sp[i00 + 1] * w00 + sp[i10 + 1] * w10 + sp[i01 + 1] * w01 + sp[i11 + 1] * w11);
+      dp[di + 2] = Math.round(sp[i00 + 2] * w00 + sp[i10 + 2] * w10 + sp[i01 + 2] * w01 + sp[i11 + 2] * w11);
+    }
+  }
+  return out;
+}
+
+function glassPanel(cv, glassBg, x, y, w, h, r, opts = {}) {
+  const alpha = opts.alpha ?? 0.52;
+  const tint = opts.tint || [255, 255, 255];
+  const borderA = opts.border ?? 0.85;
+  // sombra suave
+  for (let s = 4; s >= 1; s--) {
+    cv.roundRect(x - s * 2, y + 5 + s, w + s * 4, h + s, r + s * 2, [30, 41, 59], 0.022 * (5 - s));
+  }
+  // borde especular exterior
+  cv.roundRect(x - 1, y - 1, w + 2, h + 2, r + 1, [255, 255, 255], borderA);
+  // relleno translúcido con fondo desenfocado
+  const rr = Math.max(0, r - 1);
+  const sw = cv.w, dp = cv.px, gp = glassBg.px;
+  for (let yy = 0; yy < h; yy++) {
+    let inset = 0;
+    if (yy < rr) inset = rr - Math.sqrt(Math.max(0, rr * rr - (rr - yy) * (rr - yy)));
+    else if (yy >= h - rr) { const d = yy - (h - rr - 1); inset = rr - Math.sqrt(Math.max(0, rr * rr - d * d)); }
+    const left = Math.round(x + inset), right = Math.round(x + w - 1 - inset);
+    const gy = y + yy;
+    const sheen = 0.07 * (1 - yy / h);
+    const a = Math.min(0.94, alpha + sheen);
+    for (let xx = left; xx <= right; xx++) {
+      const di = (gy * sw + xx) * 3;
+      dp[di] = Math.round(gp[di] + (tint[0] - gp[di]) * a);
+      dp[di + 1] = Math.round(gp[di + 1] + (tint[1] - gp[di + 1]) * a);
+      dp[di + 2] = Math.round(gp[di + 2] + (tint[2] - gp[di + 2]) * a);
+    }
+  }
+  // brillo especular superior
+  if (h > 24) cv.hline(x + r, x + w - r, y + 3, [255, 255, 255], 0.6);
+}
+
 function drawPingCanvas(data) {
   const W = 960, H = 540;
-  const cv = new Canvas(W, H);
   const C = {
-    bgTop: parseColor("#0a1120"), bgBot: parseColor("#101c33"),
-    card: parseColor("#151f35"), card2: parseColor("#1b2842"),
-    border: parseColor("#2c3e5f"), borderHi: parseColor("#3b5480"),
-    white: parseColor("#f1f5f9"), muted: parseColor("#8fa3bf"),
-    dim: parseColor("#5f7696"), cyan: parseColor("#38bdf8"),
-    violet: parseColor("#a78bfa"), green: parseColor("#34d399"),
-    amber: parseColor("#fbbf24"), red: parseColor("#f87171"),
-    dark: parseColor("#060b14")
+    ink: parseColor("#0f172a"), sub: parseColor("#5b6b82"), dim: parseColor("#8a98ad"),
+    indigo: parseColor("#5b6cf9"), cyan: parseColor("#0ea5e9"), green: parseColor("#10b981"),
+    amber: parseColor("#f59e0b"), red: parseColor("#ef4444"), violet: parseColor("#8b5cf6"),
+    white: [255, 255, 255], slate: [15, 23, 42]
   };
   const ms = data.prosesMs;
   const latColor = ms <= 150 ? C.green : ms <= 400 ? C.cyan : ms <= 1000 ? C.amber : C.red;
   const latLabel = ms <= 150 ? "RAPIDO" : ms <= 400 ? "NORMAL" : ms <= 1000 ? "LENTO" : "MUY LENTO";
-  const barRatio = Math.max(0.04, Math.min(1, ms / 1000));
+  const barRatio = Math.max(0.025, Math.min(1, ms / 1000));
 
-  // Fondo degradado vertical
-  for (let y = 0; y < H; y++) {
-    const c = mix(C.bgTop, C.bgBot, y / (H - 1));
-    cv.hline(0, W - 1, y, c, 1);
-  }
-  // Grilla sutil de puntos
-  for (let gy = 18; gy < H; gy += 28) {
-    for (let gx = 18; gx < W; gx += 28) {
-      cv.set(gx, gy, C.border, 0.35);
-      cv.set(gx + 1, gy, C.border, 0.35);
+  // --- Fondo líquido en baja resolución (blobs + ondas) ---
+  const BLW = 120, BLH = 68;
+  const low = new Canvas(BLW, BLH);
+  const g1 = parseColor("#eef4ff"), g2 = parseColor("#fdf2ff");
+  for (let y = 0; y < BLH; y++) {
+    for (let x = 0; x < BLW; x++) {
+      low.set(x, y, mix(g1, g2, Math.min(1, (x / BLW) * 0.45 + (y / BLH) * 0.55)), 1);
     }
   }
-  // Bandas de acento difuminadas
-  for (let i = 0; i < 120; i++) {
-    const y = 60 + i;
-    const w = Math.round((1 - i / 120) * 300);
-    cv.hline(W - w, W - 1, y, C.cyan, 0.035);
+  softBlob(low, 16, 12, 46, parseColor("#a5b4fc"), 0.9);
+  softBlob(low, 102, 10, 40, parseColor("#7dd3fc"), 0.8);
+  softBlob(low, 106, 56, 46, parseColor("#d8b4fe"), 0.8);
+  softBlob(low, 38, 66, 38, parseColor("#f9a8d4"), 0.65);
+  softBlob(low, 68, 34, 32, parseColor("#99f6e4"), 0.45);
+  ribbon(low, 20, 7, 0.09, 0.3, 6, parseColor("#818cf8"), 0.22);
+  ribbon(low, 42, 9, 0.07, 2.1, 8, parseColor("#38bdf8"), 0.2);
+  ribbon(low, 58, 6, 0.11, 4.2, 6, parseColor("#e879f9"), 0.16);
+
+  // Capa extra borrosa (para el vidrio)
+  const GLW = 30, GLH = 17;
+  const gl = new Canvas(GLW, GLH);
+  const bw = BLW / GLW, bh = BLH / GLH;
+  for (let gy = 0; gy < GLH; gy++) {
+    for (let gx = 0; gx < GLW; gx++) {
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let yy = Math.floor(gy * bh); yy < Math.min(BLH, Math.ceil((gy + 1) * bh)); yy++) {
+        for (let xx = Math.floor(gx * bw); xx < Math.min(BLW, Math.ceil((gx + 1) * bw)); xx++) {
+          const i = (yy * BLW + xx) * 3;
+          r += low.px[i]; g += low.px[i + 1]; b += low.px[i + 2]; n++;
+        }
+      }
+      gl.set(gx, gy, [r / n, g / n, b / n], 1);
+    }
   }
+  const cv = upscaleLayer(low, W, H);
+  const glassBg = upscaleLayer(gl, W, H);
 
-  const card = (x, y, w, h, r = 18) => {
-    cv.roundRect(x, y + 5, w, h, r, C.dark, 0.55);
-    cv.roundRect(x, y, w, h, r, C.border, 1);
-    cv.roundRect(x + 2, y + 2, w - 4, h - 4, r - 2, C.card, 1);
-  };
+  const botName = cleanText(data.botName || "JANE DOE ASSISTANT").slice(0, 20);
+  const pillW = Math.max(220, cv.textWidth(botName, 2) + 76);
 
-  // Header: pill del bot + estado online
-  cv.roundRect(40, 28, 304, 36, 18, C.borderHi, 1);
-  cv.roundRect(42, 30, 300, 32, 16, C.card2, 1);
-  cv.diamond(64, 46, 5, C.cyan);
-  cv.text("JANE DOE ASSISTANT", 82, 39, 2, C.white);
-  cv.roundRect(W - 188, 28, 148, 36, 18, C.borderHi, 1);
-  cv.roundRect(W - 186, 30, 144, 32, 16, C.card2, 1);
-  cv.diamond(W - 162, 46, 5, C.green);
-  cv.text("ONLINE", W - 144, 39, 2, C.green);
+  // --- Header ---
+  glassPanel(cv, glassBg, 40, 24, pillW, 44, 22, { alpha: 0.46 });
+  iconDiamond(cv, 66, 46, 6, C.indigo);
+  cv.text(botName, 84, 39, 2, C.ink);
 
-  // Titulo
-  cv.text("PING", 40, 88, 7, C.white);
-  cv.rect(40, 145, 128, 6, C.cyan, 1);
-  cv.rect(176, 145, 52, 6, C.violet, 1);
-  cv.roundRect(262, 92, 266, 40, 12, C.border, 1);
-  cv.roundRect(264, 94, 262, 36, 10, C.card2, 1);
-  cv.text("LATENCIA DEL BOT", 280, 106, 2, C.muted);
+  glassPanel(cv, glassBg, W - 184, 24, 144, 44, 22, { alpha: 0.46 });
+  dot(cv, W - 158, 46, 4, C.green);
+  dot(cv, W - 158, 46, 6, C.green, 0.22);
+  cv.text("ONLINE", W - 144, 39, 2, C.ink);
 
-  // Tarjeta principal: tiempo de respuesta
-  card(40, 168, 880, 140, 20);
-  cv.text("TIEMPO DE RESPUESTA", 68, 188, 2, C.muted);
+  // --- Tarjeta principal ---
+  glassPanel(cv, glassBg, 40, 88, 880, 242, 30, { alpha: 0.44 });
+  iconBolt(cv, 72, 122, 9, C.indigo);
+  cv.text("PING", 94, 108, 4, C.ink);
+  cv.text("LATENCIA", 202, 116, 2, C.dim);
+
+  // pill de estado
+  const pillW2 = Math.max(118, cv.textWidth(latLabel, 2) + 54);
+  glassPanel(cv, glassBg, 888 - pillW2, 102, pillW2, 38, 19, { alpha: 0.38 });
+  cv.roundRect(890 - pillW2, 104, pillW2 - 4, 34, 17, latColor, 0.14);
+  iconBolt(cv, 912 - pillW2, 121, 6, latColor);
+  cv.text(latLabel, 928 - pillW2, 114, 2, latColor);
+
+  // número grande
   const msText = String(ms);
-  const bigScale = msText.length <= 3 ? 12 : msText.length === 4 ? 10 : 8;
-  const endX = cv.text(msText, 68, 218, bigScale, latColor);
-  cv.text("MS", endX + 18, 274, 4, C.muted);
+  const bigScale = msText.length <= 3 ? 13 : msText.length === 4 ? 11 : 9;
+  const endX = cv.text(msText, 72, 154, bigScale, latColor);
+  const msY = 154 + 7 * bigScale - 7 * 4;
+  cv.text("MS", endX + 16, msY, 4, C.sub);
 
-  // Columna derecha de la tarjeta principal
-  const rx = 648;
-  cv.rect(rx - 22, 186, 2, 100, C.border, 1);
-  cv.text("COLA", rx, 182, 2, C.muted);
-  cv.text(String(data.antreMs) + " MS", rx, 198, 3, C.white);
-  cv.text("OBJETOS", rx, 230, 2, C.muted);
-  cv.text(String(data.objCount), rx, 246, 3, C.white);
-  cv.text("HORA UTC", rx, 278, 2, C.muted);
-  cv.text(data.time, rx + 124, 278, 2, C.white);
+  // barra minimalista
+  const barX = 72, barY = 268, barW = 452, barH = 14;
+  cv.roundRect(barX, barY, barW, barH, 7, C.slate, 0.08);
+  const fillW = Math.max(14, Math.round(barW * barRatio));
+  const gA = ms <= 400 ? C.indigo : ms <= 1000 ? C.amber : C.red;
+  const gB = ms <= 400 ? C.cyan : ms <= 1000 ? C.amber : C.red;
+  cv.roundRectGradient(barX, barY, fillW, barH, 7, gA, gB);
+  cv.hline(barX + 6, barX + fillW - 6, barY + 3, C.white, 0.35);
+  dot(cv, barX + fillW - 7, barY + barH / 2, 4, C.white, 0.9);
+  cv.text("0", barX, 290, 2, C.dim);
+  cv.textCenter("500", barX + barW / 2, 290, 2, C.dim);
+  const maxLbl = "1000+";
+  cv.text(maxLbl, barX + barW - cv.textWidth(maxLbl, 2), 290, 2, C.dim);
 
-  // Tarjeta de barra de progreso
-  card(40, 322, 880, 104, 20);
-  cv.text("NIVEL DE LATENCIA", 68, 342, 2, C.muted);
-  const latW = cv.textWidth(latLabel, 2);
-  cv.text(latLabel, 892 - latW, 342, 2, latColor);
-  const barX = 68, barY = 370, barW = 824, barH = 24;
-  cv.roundRect(barX, barY, barW, barH, 12, C.border, 1);
-  cv.roundRect(barX + 2, barY + 2, barW - 4, barH - 4, 10, parseColor("#0c1526"), 1);
-  const fillW = Math.max(12, Math.round((barW - 4) * barRatio));
-  const g1 = ms <= 400 ? C.green : ms <= 1000 ? C.amber : C.red;
-  const g2 = ms <= 400 ? C.cyan : ms <= 1000 ? C.amber : C.red;
-  cv.roundRectGradient(barX + 2, barY + 2, fillW, barH - 4, 10, g1, g2);
-  // Marcas de la barra
-  for (const tick of [0.25, 0.5, 0.75]) {
-    const tx = Math.round(barX + 2 + (barW - 4) * tick);
-    cv.rect(tx, barY + 4, 1, barH - 8, C.dark, 0.25);
-  }
-  cv.text("0 MS", barX, 400, 2, C.dim);
-  const midLabel = "500 MS";
-  cv.textCenter(midLabel, barX + barW / 2, 400, 2, C.dim);
-  cv.text("1000+ MS", barX + barW - cv.textWidth("1000+ MS", 2), 400, 2, C.dim);
+  // divisor
+  cv.rect(584, 116, 1, 186, C.slate, 0.12);
 
-  // Tarjetas de detalles
-  const items = [
-    ["TIEMPO ACTIVO", data.uptime],
-    ["RAM RSS", data.rss],
-    ["MEMORIA", data.memory],
-    ["CPU", data.cpu]
+  // estadísticas derecha
+  const rows = [
+    ["COLA", data.antreMs + " MS", iconBars, C.indigo],
+    ["UPTIME", data.uptime, iconClock, C.cyan],
+    ["RAM RSS", data.rss, iconDiamond, C.violet],
+    ["HORA UTC", data.timeShort, iconGlobe, C.green]
   ];
-  const gap = 18;
+  for (let i = 0; i < rows.length; i++) {
+    const ry = 112 + i * 47;
+    rows[i][2](cv, 616, ry + 8, 5, rows[i][3]);
+    cv.text(rows[i][0], 638, ry, 2, C.sub);
+    const val = rows[i][1];
+    const sc = val.length > 9 ? 2 : 3;
+    cv.text(val, 638, ry + 17, sc, C.ink);
+  }
+
+  // --- Tarjetas inferiores ---
+  const items = [
+    ["MEMORIA", data.memory, iconSpark, C.indigo],
+    ["CPU", data.cpu, iconChip, C.cyan],
+    ["OBJETOS", String(data.objCount), iconDiamond, C.violet],
+    ["MOTOR", "MBJS", iconBolt, C.green]
+  ];
+  const gap = 16;
   const cw = Math.floor((880 - gap * 3) / 4);
   for (let i = 0; i < items.length; i++) {
     const x = 40 + i * (cw + gap);
-    card(x, 434, cw, 68, 14);
-    cv.text(items[i][0], x + 16, 444, 2, C.muted);
-    const valScale = items[i][1].length > 9 ? 2 : 3;
-    cv.text(items[i][1], x + 16, 468, valScale, C.white);
+    glassPanel(cv, glassBg, x, 346, cw, 124, 24, { alpha: 0.46 });
+    items[i][2](cv, x + 28, 374, 6, items[i][3]);
+    cv.text(items[i][0], x + 50, 367, 2, C.sub);
+    const val = items[i][1];
+    const sc = val.length <= 7 ? 4 : 3;
+    cv.text(val, x + 24, 406, sc, C.ink);
+    // línea líquida decorativa
+    const lineW = 34;
+    cv.roundRect(x + 24, 446, lineW, 4, 2, items[i][3], 0.55);
+    cv.roundRect(x + 24 + lineW + 6, 446, 12, 4, 2, items[i][3], 0.25);
   }
 
-  // Pie
-  cv.text("MOTOR: MBJS (MOCHIBERRY) + ZAPO", 40, 514, 2, C.dim);
-  const foot = "JANE DOE ASSISTANT";
-  cv.text(foot, W - 40 - cv.textWidth(foot, 2), 514, 2, C.dim);
+  // --- Pie ---
+  const foot = "MBJS (MOCHIBERRY) + ZAPO  ·  JANE DOE ASSISTANT";
+  cv.textCenter(foot, W / 2, 496, 2, C.dim);
 
   return cv;
 }
@@ -440,7 +633,7 @@ export default {
     try {
       const cv = drawPingCanvas({
         prosesMs, antreMs, uptime: uptimeText, rss: rssText,
-        memory: memText, cpu: cpuText, objCount: mem.objCount, time
+        memory: memText, cpu: cpuText, objCount: mem.objCount, time, timeShort: time.slice(0, 5) + " UTC", botName: config.bot.name
       });
       writePpm(ppmPath, cv);
       await convertToJpg(ppmPath, jpgPath, dir, signal);
