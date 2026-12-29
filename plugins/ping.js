@@ -436,7 +436,7 @@ const VFONT = (() => {
   g["9"] = [[[0.7, 5.25], [1.6, 5.75], [2.65, 5.45], [3.4, 4.25], [3.65, 2.6], [3.4, 1.1], [2.55, 0.25], [1.4, 0.25], [0.55, 1.15], [0.45, 2.4], [1.15, 3.3], [2.3, 3.45], [3.25, 2.95], [3.6, 2.1]]];
   return g;
 })();
-const VADV = { I: 3.0, "1": 3.6, " ": 3.0, M: 5.0, W: 5.0 };
+const VADV = { I: 3.8, "1": 4.2, " ": 3.0, M: 5.1, W: 5.1 };
 
 function capsuleAA(cv, x0, y0, x1, y1, r, c, a = 1) {
   const minX = Math.max(0, Math.floor(Math.min(x0, x1) - r - 1));
@@ -558,9 +558,9 @@ function drawPingCanvas(data) {
 
   // --- Tarjeta principal ---
   glassPanel(cv, glassBg, 40, 88, 880, 242, 30, { alpha: 0.44 });
-  iconBolt(cv, 70, 122, 9, C.indigo);
-  const pingEnd = drawVectorText(cv, "PING", 94, 104, 34, C.ink);
-  cv.text("LATENCIA", pingEnd + 18, 116, 2, C.dim);
+  iconBolt(cv, 70, 121, 8, C.indigo);
+  const pingEnd = drawVectorText(cv, "PING", 92, 107, 27, C.ink);
+  cv.text("LATENCIA", pingEnd + 16, 116, 2, C.dim);
 
   // pill de estado
   const pillW2 = Math.max(118, cv.textWidth(latLabel, 2) + 54);
@@ -571,10 +571,10 @@ function drawPingCanvas(data) {
 
   // número grande
   const msText = String(ms);
-  const bigSize = msText.length <= 3 ? 78 : msText.length === 4 ? 64 : 52;
-  const endX = drawVectorText(cv, msText, 72, 154, bigSize, latColor);
-  const bigBottom = 154 + bigSize * 1.16;
-  drawVectorText(cv, "MS", endX + 14, Math.round(bigBottom - 24 * 1.16), 24, C.sub);
+  const bigSize = msText.length <= 3 ? 66 : msText.length === 4 ? 56 : 46;
+  const endX = drawVectorText(cv, msText, 72, 160, bigSize, latColor);
+  const bigBottom = 160 + bigSize * 1.16;
+  drawVectorText(cv, "MS", endX + 14, Math.round(bigBottom - 20 * 1.16), 20, C.sub);
 
   // barra minimalista
   const barX = 72, barY = 268, barW = 452, barH = 14;

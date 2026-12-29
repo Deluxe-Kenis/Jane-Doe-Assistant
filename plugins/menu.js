@@ -483,7 +483,7 @@ const VFONT = (() => {
   g["9"] = [[[0.7, 5.25], [1.6, 5.75], [2.65, 5.45], [3.4, 4.25], [3.65, 2.6], [3.4, 1.1], [2.55, 0.25], [1.4, 0.25], [0.55, 1.15], [0.45, 2.4], [1.15, 3.3], [2.3, 3.45], [3.25, 2.95], [3.6, 2.1]]];
   return g;
 })();
-const VADV = { I: 3.0, "1": 3.6, " ": 3.0, M: 5.0, W: 5.0 };
+const VADV = { I: 3.8, "1": 4.2, " ": 3.0, M: 5.1, W: 5.1 };
 
 function capsuleAA(cv, x0, y0, x1, y1, r, c, a = 1) {
   const minX = Math.max(0, Math.floor(Math.min(x0, x1) - r - 1));
@@ -603,16 +603,16 @@ function drawMenuCanvas(data) {
   // Tarjeta principal
   glassPanel(cv, glassBg, 40, 88, 880, 242, 30, { alpha: 0.44 });
   const iconMap = { general: iconSpark, info: iconGlobe, owner: iconBolt, group: iconBars, download: iconSpark, maker: iconChip };
-  (iconMap[data.tag] || iconSpark)(cv, 70, 120, 8, accent);
-  const hdrEnd = drawVectorText(cv, "MENÚ DE", 92, 103, 25, C.ink);
-  cv.text(data.caption.toUpperCase(), hdrEnd + 16, 114, 2, C.dim);
+  (iconMap[data.tag] || iconSpark)(cv, 70, 121, 7, accent);
+  const hdrEnd = drawVectorText(cv, "MENÚ DE", 90, 106, 21, C.ink);
+  cv.text(data.caption.toUpperCase(), hdrEnd + 14, 116, 2, C.dim);
 
   // Título de categoría (vectorial bold estilo iOS)
   const title = cleanText(data.title);
-  const titleSize = Math.min(62, Math.floor(500 / ((title.length * 5.2 - 1) / 6)));
-  const titleEnd = drawVectorText(cv, title, 72, 146, titleSize, C.ink);
+  const titleSize = Math.min(50, Math.floor(500 / ((title.length * 5.2 - 1) / 6)));
+  const titleEnd = drawVectorText(cv, title, 72, 150, titleSize, C.ink);
   const titleW = titleEnd - 72;
-  const titleBottom = 146 + titleSize * 1.16;
+  const titleBottom = 150 + titleSize * 1.16;
   const barY = Math.round(Math.min(220, titleBottom + 8));
   cv.roundRect(72, barY, Math.min(120, titleW), 6, 3, accent, 0.9);
   cv.roundRect(72 + Math.min(120, titleW) + 8, barY, 42, 6, 3, accent, 0.35);
