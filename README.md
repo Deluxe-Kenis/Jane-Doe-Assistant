@@ -333,7 +333,7 @@ Los componentes de terceros conservan sus propias licencias: MBJS/libmochiberry 
 ## Comandos incluidos (traducidos)
 
 - **General:** `#menu`, `#help`, `#allmenu`, `#upload`, `#subir`
-- **Información:** `#ping`, `#speed`, `#owner`, `#creator`
+- **Información:** `#ping`, `#speed`, `#goalcmd`, `#owner`, `#creator`
 - **Grupo:** `#welcome`, `#goodbye`, `#antilink`, `#kick`, `#promote`, `#demote`, `#add`, `#groupinfo`, `#ginfo`
 - **Descargas:** `#ttdl`, `#tiktok`, `#tt`, `#yta`, `#ytmp3`, `#ytv`, `#ytmp4`, `#play`, `#ytplay`, `#ytsearch`
 - **Stickers:** `#s`, `#sticker`
