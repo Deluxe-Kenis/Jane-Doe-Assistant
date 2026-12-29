@@ -637,25 +637,15 @@ export default {
       });
       writePpm(ppmPath, cv);
       await convertToJpg(ppmPath, jpgPath, dir, signal);
-      const card = {
-        media: relPath,
-        title: "Ping",
-        footer: config.bot.name,
-        body: [
-          "*⌜ Pong ⌟*",
-          "",
-          "*Respuesta:* " + prosesMs + " ms",
-          "*Cola:* " + antreMs + " ms",
-          "*Uptime:* " + uptimeText,
-          "*Memoria:* " + memText
-        ].join("\n"),
-        buttons: [
-          { type: "quick_reply", display_text: "🤖 Ping", id: (config.prefix?.[0] || "#") + "ping" },
-          { type: "quick_reply", display_text: "📋 Menú", id: (config.prefix?.[0] || "#") + "menu" },
-          { type: "quick_reply", display_text: "👑 Dueño", id: (config.prefix?.[0] || "#") + "owner" }
-        ]
-      };
-      await m.buttons(card);
+      const caption = [
+        "*⌜ Pong ⌟*",
+        "",
+        "*Respuesta:* " + prosesMs + " ms",
+        "*Cola:* " + antreMs + " ms",
+        "*Uptime:* " + uptimeText,
+        "*Memoria:* " + memText
+      ].join("\n");
+      await m.reply({ type: "image", media: relPath, mimetype: "image/jpeg", caption });
     } catch (e) {
       if (signal?.aborted) throw e;
       console.log("PING-CANVAS-ERROR:" + e.message);
