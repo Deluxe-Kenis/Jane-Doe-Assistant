@@ -35,7 +35,7 @@ No repite el aviso del mismo commit; si elegís **Omitir**, no vuelve a avisarte
 
 `checkIntervalMs` por defecto es 15 minutos (`900000`); `firstCheckMs` es la primera comprobación tras conectar (45 s). Se puede cambiar el repositorio con `update.repo`.
 
-> 🧪 Prueba de aviso automático de actualización: este commit sirve para verificar que el bot detecta un cambio en GitHub y le avisa al dueño con botones y detalles.
+> 🧪 Prueba 2 de aviso automático de actualización: este commit sirve para verificar el aviso con botones, la confirmación y la instalación automática sin bucles.
 
 ---
 
