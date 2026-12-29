@@ -6,6 +6,7 @@ const LABELS = {
   download: "Descargas",
   maker: "Stickers"
 };
+const ORDER = ["general", "info", "owner", "group", "download", "maker"];
 const cap = (s) => LABELS[s] || s.charAt(0).toUpperCase() + s.slice(1);
 export default {
   name: "allmenu",
@@ -17,7 +18,12 @@ export default {
   async run({ m, registry, usedPrefix, config }) {
     const prefix = usedPrefix || "#";
     const lines = ["*\u231C Todo el menú \u231F*", ""];
-    for (const category of registry.visibleCategories()) {
+    const categories = registry.visibleCategories().sort((a, b) => {
+      const ia = ORDER.indexOf(a), ib = ORDER.indexOf(b);
+      if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      return a.localeCompare(b);
+    });
+    for (const category of categories) {
       lines.push("*\u231C Menú " + cap(category) + " \u231F*");
       const plugins = registry.byCategory(category).sort((a, b) => a.commands[0].localeCompare(b.commands[0]));
       for (const p of plugins) {

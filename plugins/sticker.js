@@ -199,7 +199,7 @@ export default {
     const t0 = Date.now();
     const target = findMedia(m.message);
     if (!target) {
-      await m.reply("Responde a una imagen, GIF o video corto con *.s* para convertirlo en sticker. También puedes enviar el archivo con el texto *.s*.");
+      await m.reply("Responde a una imagen, GIF o video corto con *#s* para convertirlo en sticker. También puedes enviar el archivo con el texto *#s*.");
       return;
     }
     const node = target.node;

@@ -7,7 +7,37 @@ const LABELS = {
   download: "Descargas",
   maker: "Stickers"
 };
+const ORDER = ["general", "info", "owner", "group", "download", "maker"];
+const ALIASES = {
+  general: ["general", "generales", "principal", "inicio"],
+  info: ["info", "informacion", "información", "datos"],
+  owner: ["owner", "dueno", "dueño", "propietario", "administrador"],
+  group: ["group", "grupo", "grupos", "gc"],
+  download: ["download", "downloads", "descarga", "descargas", "bajar"],
+  maker: ["maker", "sticker", "stickers", "pegatinas"]
+};
+const normalize = (s) => String(s || "")
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u00ad]/g, "")
+  .toLowerCase().trim();
+const cleanName = (s) => String(s || "").replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u00ad]/g, "").trim();
 const cap = (s) => LABELS[s] || s.charAt(0).toUpperCase() + s.slice(1);
+const sortCategories = (list) => [...list].sort((a, b) => {
+  const ia = ORDER.indexOf(a), ib = ORDER.indexOf(b);
+  if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  return a.localeCompare(b);
+});
+function resolveTag(raw, categories) {
+  const key = normalize(raw);
+  if (!key) return null;
+  for (const cat of categories) {
+    if (key === normalize(cat) || key === normalize(cap(cat))) return cat;
+  }
+  for (const [cat, names] of Object.entries(ALIASES)) {
+    if (categories.includes(cat) && names.includes(key)) return cat;
+  }
+  return null;
+}
 function uptime(ms) {
   const s = Math.floor(ms / 1e3);
   const d = Math.floor(s / 86400);
@@ -16,7 +46,7 @@ function uptime(ms) {
   const sec = s % 60;
   return [d && d + "D", h + "H", m + "M", sec + "S"].filter(Boolean).join(" ");
 }
-async function sendCategory(m, registry, prefix, tag, config) {
+async function sendCategory(m, registry, prefix, tag, config, categories) {
   const plugins = registry.byCategory(tag);
   if (!plugins.length) {
     const plugin = registry.find(tag);
@@ -29,7 +59,7 @@ async function sendCategory(m, registry, prefix, tag, config) {
       lines.push("Categoría: " + cap(plugin.category));
       return m.reply(lines.join("\n"));
     }
-    return m.reply("No se encontró la categoría de menú '" + tag + "'.\nUsa *" + prefix + "menu* sin categoría para ver todas.");
+    return m.reply("No se encontró la categoría '" + tag + "'.\nCategorías disponibles: " + categories.map(cap).join(", ") + "\nUsa *" + prefix + "menu* sin categoría para ver todas.");
   }
   const rows = plugins.sort((a, b) => a.commands[0].localeCompare(b.commands[0])).flatMap((p) => p.commands.map((c) => "```\u203A " + prefix + c + "```")).join("\n");
   await m.buttons({
@@ -54,13 +84,17 @@ export default {
   usage: "menu [categoría]",
   async run({ m, registry, argv, usedPrefix, uptimeMs, memory, config }) {
     const prefix = usedPrefix || "#";
-    const tag = argv[0]?.toLowerCase();
-    if (tag) return sendCategory(m, registry, prefix, tag, config);
-    const categories = registry.visibleCategories();
+    const categories = sortCategories(registry.visibleCategories());
+    const tag = argv[0];
+    if (tag) {
+      const resolved = resolveTag(tag, categories) || normalize(tag);
+      return sendCategory(m, registry, prefix, resolved, config, categories);
+    }
     const visible = categories.reduce((n, c) => n + registry.byCategory(c).length, 0);
     const heapMb = (memory().memoryUsedSize / 1048576).toFixed(1);
+    const exampleCat = categories.includes("download") ? "download" : (categories[0] || "general");
     const caption = [
-      "Hola " + (m.pushName || "amigo"),
+      "Hola " + (cleanName(m.pushName) || "amigo"),
       "Soy " + config.bot.name,
       "",
       "*\u231C Información del sistema \u231F*",
@@ -75,7 +109,7 @@ export default {
       "",
       categories.map((c) => "\u2022 Menú " + cap(c)).join("\n"),
       "",
-      "*Ejemplo :* " + prefix + "menu " + (categories[0] || "general")
+      "*Ejemplo :* " + prefix + "menu " + normalize(cap(exampleCat))
     ].join("\n");
     await m.buttons({
       media: "media/menu.jpg",
