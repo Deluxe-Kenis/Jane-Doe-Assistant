@@ -996,6 +996,14 @@ async function convertToJpg(inPath, outPath, dir, signal) {
 
 
 
+async function reactTo(client, m, emoji) {
+  try {
+    if (!client?.message?.send || !m?.key) return;
+    await client.message.send(m.chat, { type: "reaction", emoji, target: m.key });
+  } catch (e) {
+    console.log("YT-REACT-ERROR:" + e.message);
+  }
+}
 function writeBytesFile(path, bytes) {
   const f = std.open(path, "wb");
   if (!f) throw new Error("no se pudo escribir archivo temporal");
@@ -1236,17 +1244,17 @@ export default {
   usage: "yta <enlace> | ytv <enlace> | play <título>",
   cooldownMs: 5000,
   timeoutMs: 240000,
-  async run({ m, args, fetch, signal, config, usedPrefix }) {
+  async run({ m, args, fetch, signal, config, usedPrefix, client }) {
     const command = String(m.command || "").toLowerCase();
     let input = String(args || "").trim();
     const timing = {};
     const tStart = Date.now();
     const logTiming = (stage) => console.log("YT-TIMING:" + stage + " " + Object.entries(timing).map(([k, v]) => k + "=" + v).join(" ") + " total=" + (Date.now() - tStart));
     let slot = false;
+    let mode = null;
     const temps = [];
     try {
       if (!input) return m.reply("Ejemplo: #yta <enlace de YouTube>, #ytv <enlace de YouTube>, o #play <nombre de canción>");
-      let mode = null;
       {
         const mm = input.match(/^(video|vid|mp4|musica|música|music|audio|mp3)\s+(\S+)$/i);
         if (mm) {
@@ -1295,10 +1303,12 @@ export default {
       }
       const wantVideo = command === "ytv" || command === "ytmp4" || mode === "video";
       if (!wantVideo) {
-        const thumb = await thumbPromise;
-        if (mode) await m.reply("🎵 Descargando audio…");
-        else if (thumb) await m.reply({ type: "image", media: thumb, mimetype: "image/jpeg", caption: captionOf(info, "audio") });
-        else await m.reply(captionOf(info, "audio"));
+        if (mode) await reactTo(client, m, "🎵");
+        else {
+          const thumb = await thumbPromise;
+          if (thumb) await m.reply({ type: "image", media: thumb, mimetype: "image/jpeg", caption: captionOf(info, "audio") });
+          else await m.reply(captionOf(info, "audio"));
+        }
         const tDl = Date.now();
         const audio = await downloadSpool(fetch, signal, info.audio.url, info.ua, MAX_BYTES, info.audio.size);
         temps.push(audio);
@@ -1313,6 +1323,7 @@ export default {
         const sendPath = fixedSize > 0 ? fixedPath : audio.path;
         const tSend = Date.now();
         await m.reply({ type: "audio", media: sendPath, mimetype: "audio/mp4", ptt: false });
+        if (mode) await reactTo(client, m, "✅");
         timing.send = Date.now() - tSend;
         logTiming("done-audio");
         return;
@@ -1320,10 +1331,13 @@ export default {
       const chosen = info.videos.find((v) => v.height <= 480 && v.size && v.size + info.audio.size <= MAX_BYTES) || info.videos.find((v) => v.size && v.size + info.audio.size <= MAX_BYTES) || null;
       if (!chosen) return m.reply("Este video es demasiado grande para enviarse por WhatsApp en las resoluciones disponibles.");
       timing.height = chosen.height;
-      const captionThumb = await thumbPromise;
-      if (mode) await m.reply("🎬 Descargando video…");
-      else if (captionThumb) await m.reply({ type: "image", media: captionThumb, mimetype: "image/jpeg", caption: captionOf(info, "video") });
-      else await m.reply(captionOf(info, "video"));
+      let captionThumb = null;
+      if (mode) await reactTo(client, m, "🎬");
+      else {
+        captionThumb = await thumbPromise;
+        if (captionThumb) await m.reply({ type: "image", media: captionThumb, mimetype: "image/jpeg", caption: captionOf(info, "video") });
+        else await m.reply(captionOf(info, "video"));
+      }
       const tDl = Date.now();
       const [video, audio] = await Promise.all([
         downloadSpool(fetch, signal, chosen.url, info.ua, MAX_BYTES, chosen.size),
@@ -1355,10 +1369,12 @@ export default {
         const fixedSize = defragAudio(audio.path, fixedPath);
         await m.reply({ type: "audio", media: fixedSize > 0 ? fixedPath : audio.path, mimetype: "audio/mp4", ptt: false });
       }
+      if (mode) await reactTo(client, m, "✅");
       timing.send = Date.now() - tSend;
       logTiming("done-video");
     } catch (e) {
       logTiming("failed");
+      if (mode) await reactTo(client, m, "❌");
       console.log("YT-ERROR:" + (e.stack || e.message));
       const msg = signal?.aborted || /aborted|timeout/i.test(e.message) ? "La descarga de YouTube tardó demasiado desde el servidor de origen, vuelve a intentarlo." : e.message;
       await m.reply(msg).catch(() => {});
