@@ -180,15 +180,16 @@ let bannerPath = null;
 function ensureMediaDir(baseDir) {
   const mediaDir = baseDir + "/media";
   try {
-    os.stat(mediaDir);
+    const [st] = os.stat(mediaDir);
+    if (!st) os.mkdir(mediaDir);
   } catch {
-    os.mkdir(mediaDir);
+    try { os.mkdir(mediaDir); } catch {}
   }
 }
 async function getBannerPath(baseDir, signal) {
   if (bannerPath) return bannerPath;
   ensureMediaDir(baseDir);
-  const target = baseDir + "/media/kadokun-banner.png";
+  const target = baseDir + "/media/kadokun-banner.jpg";
   try {
     const [st] = os.stat(target);
     if (st && st.size > 0) {
@@ -196,10 +197,11 @@ async function getBannerPath(baseDir, signal) {
       return target;
     }
   } catch {}
-  // Descargar con curl a media/kadokun-banner.png (permanente)
+  // Descargar con curl a media/kadokun-banner.jpg (JPG: el thumbnail del host
+  // funciona con JPG; con PNG RGB fallaba con exit 234 en algunos builds)
   const exitPath = baseDir + "/kadokun-banner.exit";
   const script = "command -v curl >/dev/null 2>&1 || exit 127; " +
-    "curl -sS --connect-timeout 15 --max-time 30 -o \"" + target + "\" \"https://cloud.kadokun.tech/my4vs9j7.png\" 2>/dev/null; echo $? > \"" + exitPath + "\"";
+    "curl -sS --connect-timeout 15 --max-time 30 -o \"" + target + "\" \"https://raw.githubusercontent.com/Deluxe-Kenis/Jane-Doe-Assistant/main/media/kadokun-banner.jpg\" 2>/dev/null; echo $? > \"" + exitPath + "\"";
   const wrapper = "sh -c '(" + script + ")' _ >/dev/null 2>&1 &";
   const proc = std.popen(wrapper, "r");
   if (!proc) throw new Error("no se pudo iniciar la descarga del banner");
