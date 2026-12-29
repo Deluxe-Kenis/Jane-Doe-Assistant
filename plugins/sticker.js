@@ -142,7 +142,7 @@ async function runConvert(input, animated, dims, baseDir, signal, inputKind) {
     if (ownInput) writeBytes(inPath, input.bytes);
     let script;
     if (animated === "video") {
-      script = "command -v img2webp >/dev/null 2>&1 || exit 127; [ -x /usr/local/bin/ffmpeg-takashi ] || exit 127; vin=\"$1\"; vout=\"$2\"; d=$(dirname \"$vout\"); tryv() { rm -f \"$d\"/f*.png; timeout -k 2 40 /usr/local/bin/ffmpeg-takashi -y -v error -i \"$vin\" -vf \"fps=$1,crop=min(iw\\,ih):min(iw\\,ih),scale=512:512\" -frames:v 100 \"$d/f%03d.png\" || return 1; ls \"$d\"/f*.png >/dev/null 2>&1 || return 1; timeout -k 2 40 img2webp -loop 0 -d $3 -lossy -q $2 \"$d\"/f*.png -o \"$vout\" >/dev/null 2>&1 || return 1; }; tryv 10 60 100; code=$?; if [ $code -eq 0 ]; then s=$(stat -c%s \"$vout\"); if [ \"$s\" -gt " + MAX_ANIMATED_BYTES + " ]; then tryv 10 35 100; code=$?; fi; fi; if [ $code -eq 0 ]; then s=$(stat -c%s \"$vout\"); if [ \"$s\" -gt " + MAX_ANIMATED_BYTES + " ]; then tryv 8 25 125; code=$?; fi; fi; rm -f \"$d\"/f*.png; exit $code";
+      script = "command -v img2webp >/dev/null 2>&1 || exit 127; FF=ffmpeg-takashi; command -v \"$FF\" >/dev/null 2>&1 || { command -v ffmpeg >/dev/null 2>&1 && FF=ffmpeg || exit 127; }; vin=\"$1\"; vout=\"$2\"; d=$(dirname \"$vout\"); tryv() { rm -f \"$d\"/f*.png; timeout -k 2 40 \"$FF\" -y -v error -i \"$vin\" -vf \"fps=$1,crop=min(iw\\,ih):min(iw\\,ih),scale=512:512\" -frames:v 100 \"$d/f%03d.png\" || return 1; ls \"$d\"/f*.png >/dev/null 2>&1 || return 1; timeout -k 2 40 img2webp -loop 0 -d $3 -lossy -q $2 \"$d\"/f*.png -o \"$vout\" >/dev/null 2>&1 || return 1; }; tryv 10 60 100; code=$?; if [ $code -eq 0 ]; then s=$(stat -c%s \"$vout\"); if [ \"$s\" -gt " + MAX_ANIMATED_BYTES + " ]; then tryv 10 35 100; code=$?; fi; fi; if [ $code -eq 0 ]; then s=$(stat -c%s \"$vout\"); if [ \"$s\" -gt " + MAX_ANIMATED_BYTES + " ]; then tryv 8 25 125; code=$?; fi; fi; rm -f \"$d\"/f*.png; exit $code";
     } else if (animated) {
       script = "command -v gif2webp >/dev/null 2>&1 || exit 127; timeout -k 2 25 gif2webp -quiet -lossy -q 80 \"$1\" -o \"$2\" || exit $?; s=$(stat -c%s \"$2\"); if [ \"$s\" -gt " + MAX_STICKER_BYTES + " ]; then timeout -k 2 25 gif2webp -quiet -lossy -q 45 \"$1\" -o \"$2\" || exit $?; fi; s=$(stat -c%s \"$2\"); if [ \"$s\" -gt " + MAX_STICKER_BYTES + " ]; then timeout -k 2 25 gif2webp -quiet -lossy -q 25 \"$1\" -o \"$2\" || exit $?; fi";
     } else {
@@ -206,11 +206,69 @@ function convertQueued(input, animated, dims, baseDir, signal, inputKind) {
   convChain = job.catch(() => {});
   return job;
 }
+function isOggOpus(bytes) {
+  if (!bytes || bytes.length < 64) return false;
+  if (String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) !== "OggS") return false;
+  const needle = "OpusHead";
+  const limit = Math.min(bytes.length - needle.length, 512);
+  for (let i = 0; i <= limit; i++) {
+    let ok = true;
+    for (let j = 0; j < needle.length; j++) {
+      if (bytes[i + j] !== needle.charCodeAt(j)) { ok = false; break; }
+    }
+    if (ok) return true;
+  }
+  return false;
+}
+async function extractSound(inputPath, baseDir, signal) {
+  const dir = makeConvertDir(baseDir);
+  const outPath = dir + "/sound.ogg";
+  const exitPath = dir + "/exit";
+  const errPath = dir + "/sound.err";
+  try {
+    const script = "command -v ffmpeg >/dev/null 2>&1 || exit 127; timeout -k 2 30 ffmpeg -y -v error -i \"$1\" -vn -map 0:a:0 -c:a libopus -b:a 48k -vbr on -application voip -ar 48000 -ac 1 -t 10 -f ogg \"$2\"";
+    const quoted = (p) => "'" + String(p).replace(/'/g, "'\\''") + "'";
+    const wrapper = "bash -c '(" + script + "); echo $? > \"$3\"' _ " + quoted(inputPath) + " " + quoted(outPath) + " " + quoted(exitPath) + " 2>" + quoted(errPath) + " &";
+    const proc = std.popen(wrapper, "r");
+    if (!proc) throw new Error("no se pudo iniciar la extracción de audio");
+    proc.readAsString();
+    proc.close();
+    const deadline = Date.now() + 35e3;
+    let exitRaw = null;
+    while (Date.now() < deadline) {
+      if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error("aborted");
+      exitRaw = std.loadFile(exitPath);
+      if (exitRaw != null && String(exitRaw).trim() !== "") break;
+      exitRaw = null;
+      await sleep(40);
+    }
+    if (exitRaw == null) throw new Error("tiempo agotado extrayendo el audio");
+    const code = Number.parseInt(String(exitRaw).trim(), 10);
+    if (code === 127) throw new Error("ffmpeg no está instalado");
+    if (code !== 0) {
+      let stderr = "";
+      try { stderr = String(std.loadFile(errPath) || "").trim().slice(0, 200); } catch {}
+      throw new Error("sin audio o falló la extracción (código " + code + ")" + (stderr ? ": " + stderr : ""));
+    }
+    const [st] = os.stat(outPath);
+    if (!st || !st.size) throw new Error("el audio extraído está vacío");
+    if (st.size > 1000000) throw new Error("el audio supera 1 MB");
+    const bytes = readBytes(outPath, st.size);
+    if (!isOggOpus(bytes)) throw new Error("el audio extraído no es Ogg/Opus");
+    return bytes;
+  } finally {
+    os.remove(outPath);
+    os.remove(exitPath);
+    os.remove(errPath);
+    os.remove(dir);
+  }
+}
 export default {
   name: "sticker",
   commands: ["s", "sticker"],
+  aliases: ["sa", "soundsticker"],
   category: "maker",
-  description: "Crea un sticker a partir de una imagen/GIF/video corto respondido",
+  description: "Crea un sticker a partir de una imagen/GIF/video corto respondido (con sonido en videos si el host lo soporta)",
   usage: "s (responde a una imagen/GIF/video o envía el media con #s)",
   cooldownMs: 3000,
   timeoutMs: 9e4,
@@ -235,15 +293,25 @@ export default {
     let source = null;
     try {
       const baseDir = config?.baseDir || ".";
+      const supportsSound = Boolean(config?.capabilities?.soundSticker || config?.host === "baileys" || config?.features?.soundSticker);
       if (target.kind === "video") {
         source = await downloadMedia(target.proto, { maxBytes: MAX_INPUT_BYTES, timeoutMs: 6e4, signal });
         const vkind = sniff(source.head);
         if (vkind === "mp4" || vkind === "webm") {
           try {
             const webp = await convertQueued({ path: source.path }, "video", { width: 512, height: 512 }, baseDir, signal);
+            let sound = null;
+            if (supportsSound) {
+              try {
+                sound = await extractSound(source.path, baseDir, signal);
+              } catch (e) {
+                if (signal?.aborted) throw e;
+                console.log("STICKER-SOUND-FALLBACK:" + e.message);
+              }
+            }
             const outDims = probeDims(webp, "webp");
-            await m.reply({ type: "sticker", media: webp, mimetype: "image/webp", width: outDims.width || 512, height: outDims.height || 512, isAnimated: true });
-            console.log("STICKER-TIMING:kind=video in=" + source.size + " out=" + webp.length + " ms=" + (Date.now() - t0) + " animated=true dims=" + (outDims.width || 0) + "x" + (outDims.height || 0));
+            await m.reply({ type: "sticker", media: webp, mimetype: "image/webp", width: outDims.width || 512, height: outDims.height || 512, isAnimated: true, ...(sound ? { sound } : {}) });
+            console.log("STICKER-TIMING:kind=video in=" + source.size + " out=" + webp.length + " sound=" + (sound ? sound.length : 0) + " ms=" + (Date.now() - t0) + " animated=true dims=" + (outDims.width || 0) + "x" + (outDims.height || 0));
             return;
           } catch (e) {
             if (signal?.aborted) throw e;

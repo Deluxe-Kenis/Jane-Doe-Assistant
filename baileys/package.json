@@ -1,0 +1,18 @@
+{
+  "name": "jane-doe-baileys-host",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Host Node + Baileys para Jane Doe Assistant",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.3.1",
+    "pino": "^9.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

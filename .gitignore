@@ -3,6 +3,10 @@ takashi-state.sqlite*
 *.sqlite
 *.sqlite-*
 session/
+baileys-auth/
+node_modules/
+baileys/node_modules/
+baileys.bak/
 update-state.json
 takashi-bot.bak
 takashi-bot.new
@@ -18,3 +22,5 @@ group-rules.json
 mode.json
 media/yt-*.jpg
 media/welcome-*.jpg
+media/goalcmd.jpg
+bot.log
