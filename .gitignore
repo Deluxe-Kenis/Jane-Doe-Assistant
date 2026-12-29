@@ -3,3 +3,6 @@ takashi-state.sqlite*
 *.sqlite
 *.sqlite-*
 session/
+update-state.json
+takashi-bot.bak
+takashi-bot.new

@@ -243,6 +243,22 @@ Nunca ejecutes dos copias del bot con el mismo acceso al mismo tiempo: WhatsApp 
 
 ## Actualizar
 
+### Desde el chat (recomendado): `#update`
+
+Solo lo puede usar el dueño. Muestra una tarjeta con el estado, la versión, el commit instalado y el último commit (fecha, autor y descripción), y lo que exactamente se reemplaza:
+
+- **✅ Actualizar** → descarga y verifica el nuevo binario Linux x86_64, guarda `takashi-bot.bak`, instala de forma atómica y reinicia el bot.
+- **⏭️ Omitir** → recuerda la versión omitida en `update-state.json` para no volver a recordártela.
+- **🔄 Verificar** → vuelve a consultar GitHub.
+
+Subcomandos: `#update estado`, `#update check`, `#update forzar`, `#update confirm <sha>` y `#update skip <sha>`.
+
+Tu `takashi.json`, `takashi-state.sqlite`, `session/` y `plugins/` **no se tocan**. Para volver a la versión anterior, restaura `takashi-bot.bak` sobre `takashi-bot`.
+
+> El repositorio por defecto es `Deluxe-Kenis/Jane-Doe-Assistant` (rama `main`). Puedes cambiarlo añadiendo `"update": { "repo": "usuario/repositorio" }` a `takashi.json`.
+
+### Manual
+
 1. Descarga el nuevo `takashi-bot`.
 2. Detén el bot (`Ctrl+C` o `sudo systemctl stop takashi`).
 3. Reemplaza el archivo `takashi-bot`. Tu `takashi.json`, la sesión y los plugins no se tocan.
@@ -300,4 +316,5 @@ Los componentes de terceros conservan sus propias licencias: MBJS/libmochiberry 
 - **Grupo:** `#welcome`, `#goodbye`, `#antilink`, `#kick`, `#promote`, `#demote`, `#add`, `#groupinfo`, `#ginfo`
 - **Descargas:** `#ttdl`, `#tiktok`, `#tt`, `#yta`, `#ytmp3`, `#ytv`, `#ytmp4`, `#play`, `#ytplay`, `#ytsearch`
 - **Stickers:** `#s`, `#sticker`
+- **Dueño:** `#update` (con botones de confirmar/omitir)
 - **Dueño (ocultos):** `#self`, `#public`, `#gconly`, `#pconly`, `#mode`, `$ <comando>`
