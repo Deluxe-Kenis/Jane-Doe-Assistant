@@ -78,12 +78,12 @@ const TEXT_ALIASES = {
   ia: "ai", ask: "ai", preguntar: "ai", chat: "ai",
   programar: "code", codigo: "code",
   resumen: "resumir", explicar: "explica", explicacion: "explica",
-  corregir: "corregir", ortografia: "corregir", redactar: "redactar", escribir: "redactar",
-  correo: "email", poesia: "poema", historia: "historia", cuento: "cuento", relato: "cuento",
+  ortografia: "corregir", escribir: "redactar",
+  correo: "email", poesia: "poema", relato: "cuento",
   joke: "chiste", idea: "ideas", brainstorm: "ideas", consejos: "consejo", ventajas: "debate",
   cocina: "receta", ejercicio: "rutina", itinerario: "viaje", quiz: "examen", prueba: "examen",
-  math: "resolver", matematicas: "resolver", negocio: "negocio", emprender: "negocio",
-  resena: "resena", guion: "guion", titulo: "titulos", promptimg: "prompt", translate: "traducir"
+  math: "resolver", matematicas: "resolver", emprender: "negocio",
+  titulo: "titulos", promptimg: "prompt"
 };
 
 const IMG_CMDS = {
@@ -99,9 +99,9 @@ const IMG_CMDS = {
 };
 const IMG_ALIASES = {
   imagen: "img", image: "img", dibujar: "img", foto: "realista", fotorealista: "realista",
-  animeimg: "animepic", animeart: "animepic", arte: "arte", pintura: "arte",
-  logotipo: "logo", avatar: "avatar", pixelart: "pixelart", pixel: "pixelart",
-  wallai: "wallai", wallpaperai: "wallai", fondoia: "wallai", stickerai: "stickerai", sticker: "stickerai"
+  animeimg: "animepic", animeart: "animepic", pintura: "arte",
+  logotipo: "logo", pixel: "pixelart",
+  wallpaperai: "wallai", fondoia: "wallai"
 };
 const ALL_TEXT = Object.keys(TEXT_CMDS).concat(Object.keys(TEXT_ALIASES));
 const ALL_IMG = Object.keys(IMG_CMDS).concat(Object.keys(IMG_ALIASES));
