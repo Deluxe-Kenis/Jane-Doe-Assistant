@@ -266,13 +266,13 @@ Solo despliega la carpeta desde GitHub (incluyendo `plugins/` y `index.js`) y to
 
 Solo lo puede usar el dueño. Muestra una tarjeta con el estado, la versión, el commit instalado y el último commit (fecha, autor y descripción), y lo que exactamente se reemplaza:
 
-- **✅ Actualizar** → descarga y verifica el nuevo binario Linux x86_64, guarda `takashi-bot.bak`, instala de forma atómica y pide reinicio. Si arrancaste con `node index.js` (o `npm start`), el supervisor relanza `takashi-bot` automáticamente sin matar el proceso del panel.
+- **✅ Actualizar** → descarga el proyecto completo desde GitHub (binario `takashi-bot`, `plugins/`, `scraper/`, `media/`, `index.js` y `bin/ffmpeg`), valida el binario, guarda respaldos (`takashi-bot.bak` y `plugins.bak`) e instala todo. Si arrancaste con `node index.js` (o `npm start`), el supervisor relanza `takashi-bot` automáticamente sin matar el proceso del panel.
 - **⏭️ Omitir** → recuerda la versión omitida en `update-state.json` para no volver a recordártela.
 - **🔄 Verificar** → vuelve a consultar GitHub.
 
 Subcomandos: `#update estado`, `#update check`, `#update forzar`, `#update confirm <sha>` y `#update skip <sha>`.
 
-Tu `takashi.json`, `takashi-state.sqlite`, `session/` y `plugins/` **no se tocan**. Para volver a la versión anterior, restaura `takashi-bot.bak` sobre `takashi-bot`.
+Tu `takashi.json`, `takashi-state.sqlite`, `session/` y `update-state.json` **no se tocan**. Los plugins del repositorio sí se actualizan (se respalda la carpeta anterior en `plugins.bak/`). Para volver a la versión anterior, restaura `takashi-bot.bak` sobre `takashi-bot` y `plugins.bak/` sobre `plugins/`.
 
 > El repositorio por defecto es `Deluxe-Kenis/Jane-Doe-Assistant` (rama `main`). Puedes cambiarlo añadiendo `"update": { "repo": "usuario/repositorio" }` a `takashi.json`.
 

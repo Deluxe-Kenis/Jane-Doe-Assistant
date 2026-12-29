@@ -6,3 +6,9 @@ session/
 update-state.json
 takashi-bot.bak
 takashi-bot.new
+plugins.bak/
+.update-work/
+.update.exit
+.update.err
+media/submenu-*.jpg
+media/ping-*.jpg

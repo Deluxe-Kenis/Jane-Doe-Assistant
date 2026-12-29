@@ -118,10 +118,10 @@ function detailCard(info, state, config, status) {
     "*Cambio:* " + info.message,
     "",
     "*⌜ Detalles de la actualización ⌟*",
-    "• Se reemplaza únicamente *takashi-bot* (binario Linux x86_64)",
-    "• Se guarda una copia de seguridad (*takashi-bot.bak*)",
-    "• *NO* se tocan `takashi.json`, `takashi-state.sqlite`, ni tus plugins o ajustes de grupos",
-    "• El bot se reinicia al terminar (pueden demorarse unos segundos los mensajes en cola)",
+    "• Se actualiza *takashi-bot*, `plugins/`, `scraper/`, `media/`, `index.js` y `bin/ffmpeg`",
+    "• Se guardan copias: `takashi-bot.bak` y `plugins.bak`",
+    "• *NO* se tocan `takashi.json`, `takashi-state.sqlite`, `session/` ni `update-state.json`",
+    "• El bot se reinicia solo al terminar (el supervisor relanza takashi-bot)",
     "",
     "Selecciona una opción:"
   ];
@@ -143,46 +143,110 @@ async function sendCard(m, info, state, config, prefix, status) {
   }).catch(() => m.buttons({ title: config.bot.name + " · Update", body, buttons }))
     .catch(() => m.reply(body));
 }
+const TARBALL = "https://codeload.github.com";
+
+function shQuote(p) {
+  return "'" + String(p).replace(/'/g, "'\\''") + "'";
+}
+
+async function runUpdateScript(script, extraArgs, baseDir, signal, timeoutMs) {
+  const exitPath = baseDir + "/.update.exit";
+  const errPath = baseDir + "/.update.err";
+  const args = [baseDir, ...extraArgs, exitPath].map(shQuote).join(" ");
+  const wrapper = "sh -c '(" + script + "); echo $? > \"$" + (extraArgs.length + 2) + "\"' _ " + args + " >/dev/null 2>" + shQuote(errPath) + " &";
+  const proc = std.popen(wrapper, "r");
+  if (!proc) throw new Error("no se pudo iniciar la actualización");
+  proc.readAsString();
+  proc.close();
+  const deadline = Date.now() + timeoutMs;
+  let raw = null;
+  while (Date.now() < deadline) {
+    if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error("actualización cancelada");
+    raw = std.loadFile(exitPath);
+    if (raw != null && String(raw).trim() !== "") break;
+    raw = null;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  if (raw == null) throw new Error("tiempo agotado durante la actualización");
+  const code = Number.parseInt(String(raw).trim(), 10);
+  let stderr = "";
+  try { stderr = String(std.loadFile(errPath) || "").trim(); } catch {}
+  os.remove(exitPath);
+  os.remove(errPath);
+  if (code !== 0) {
+    const hint = {
+      127: "falta curl en el servidor",
+      128: "falta tar en el servidor",
+      129: "el paquete descargado no contiene takashi-bot",
+      130: "el paquete descargado no contiene index.js",
+      131: "el paquete descargado no contiene plugins"
+    }[code] || "";
+    throw new Error("la actualización falló (código " + code + ")" + (hint ? ": " + hint : "") + (stderr ? " · " + stderr.slice(0, 200) : ""));
+  }
+}
+
+function readHead20(path) {
+  const file = std.open(path, "rb");
+  if (!file) throw new Error("no se pudo abrir el binario instalado");
+  try {
+    return new Uint8Array(file.readAsArrayBuffer(20));
+  } finally {
+    file.close();
+  }
+}
+
 async function applyUpdate(ctx, info, repo, prefix) {
-  const { m, fetch, signal, config } = ctx;
+  const { m, signal, config } = ctx;
   const baseDir = baseDirOf(config);
   const binPath = baseDir + "/takashi-bot";
-  const bakPath = baseDir + "/takashi-bot.bak";
-  const tmpPath = baseDir + "/takashi-bot.new";
-  const url = RAW + "/" + repo + "/" + BRANCH + "/takashi-bot";
+  const url = TARBALL + "/" + repo + "/tar.gz/refs/heads/" + BRANCH;
+  const workDir = baseDir + "/.update-work";
 
-  await m.reply("⬇️ Descargando la nueva versión (`" + shortSha(info.sha) + "`)...");
-  const res = await fetch(url, {
-    signal,
-    spool: true,
-    maxBytes: MAX_BINARY,
-    timeoutMs: 180000,
-    headers: { "user-agent": "Jane-Doe-Assistant-Updater", accept: "application/octet-stream" }
-  });
+  await m.reply("⬇️ Descargando actualización completa (`" + shortSha(info.sha) + "`)...\nBinario, plugins, multimedia y supervisor.");
+
+  const script = [
+    "set -e",
+    "command -v curl >/dev/null 2>&1 || exit 127",
+    "command -v tar >/dev/null 2>&1 || exit 128",
+    "mkdir -p \"$2/src\"",
+    "curl -fsSL --connect-timeout 20 --max-time 240 -A \"Jane-Doe-Assistant-Updater\" -o \"$2/repo.tar.gz\" \"$3\"",
+    "tar -xzf \"$2/repo.tar.gz\" -C \"$2/src\"",
+    "SRC=$(ls -d \"$2\"/src/*/ 2>/dev/null | head -n 1)",
+    "SRC=${SRC%/}",
+    "if [ -z \"$SRC\" ] || [ ! -f \"$SRC/takashi-bot\" ]; then SRC=$(dirname \"$(find \"$2/src\" -maxdepth 3 -type f -name takashi-bot | head -n 1)\"); fi",
+    "[ -n \"$SRC\" ] && [ -f \"$SRC/takashi-bot\" ] || exit 129",
+    "[ -f \"$SRC/index.js\" ] || exit 130",
+    "[ -f \"$SRC/plugins/menu.js\" ] && [ -f \"$SRC/plugins/update.js\" ] || exit 131",
+    "mkdir -p \"$1/plugins\" \"$1/scraper\" \"$1/media\" \"$1/bin\"",
+    "cp -f \"$1/takashi-bot\" \"$1/takashi-bot.bak\" || true",
+    "rm -rf \"$1/plugins.bak\"",
+    "cp -r \"$1/plugins\" \"$1/plugins.bak\" || true",
+    "for f in \"$SRC\"/plugins/*.js; do [ -f \"$f\" ] && cp -f \"$f\" \"$1/plugins/\"; done",
+    "if [ -d \"$SRC/scraper\" ]; then for f in \"$SRC\"/scraper/*.js; do [ -f \"$f\" ] && cp -f \"$f\" \"$1/scraper/\"; done; fi",
+    "if [ -d \"$SRC/media\" ]; then for f in \"$SRC\"/media/*; do [ -f \"$f\" ] && cp -f \"$f\" \"$1/media/\"; done; fi",
+    "cp -f \"$SRC/index.js\" \"$1/index.js\"",
+    "if [ -f \"$SRC/package.json\" ]; then cp -f \"$SRC/package.json\" \"$1/package.json\"; fi",
+    "if [ -f \"$SRC/bin/ffmpeg\" ]; then cp -f \"$SRC/bin/ffmpeg\" \"$1/bin/ffmpeg\"; chmod 755 \"$1/bin/ffmpeg\"; fi",
+    "cp -f \"$SRC/takashi-bot\" \"$1/takashi-bot.new\"",
+    "chmod 755 \"$1/takashi-bot.new\"",
+    "mv -f \"$1/takashi-bot.new\" \"$1/takashi-bot\"",
+    "rm -rf \"$2\""
+  ].join("\n");
+
   let restart = false;
   try {
-    if (!res.ok) throw new Error("la descarga del binario devolvió HTTP " + res.status);
-    const size = res.size ?? 0;
-    if (!isElfX64(res.head, size)) {
-      throw new Error("el archivo descargado no es un binario Linux x86_64 válido (tamaño " + Math.round(size / 1024) + " KB)");
-    }
-    os.remove(tmpPath);
-    const written = copyFile(res.path, tmpPath);
-    if (written !== size) throw new Error("el archivo quedó incompleto (" + written + "/" + size + " bytes)");
-    const safePath = "'" + tmpPath.replace(/'/g, "'\\''") + "'";
-    const chmod = std.popen("chmod 755 " + safePath, "r");
-    if (chmod) { chmod.readAsString(); chmod.close(); }
+    await runUpdateScript(script, [workDir, url], baseDir, signal, 300000);
 
-    const [st] = os.stat(tmpPath);
-    if (!st || st.size !== size) throw new Error("no se pudo verificar el archivo preparado");
-
-    os.remove(bakPath);
-    let renamed = os.rename(binPath, bakPath);
-    if (renamed) throw new Error("no se pudo respaldar el binario actual (errno " + renamed + ")");
-    renamed = os.rename(tmpPath, binPath);
-    if (renamed) {
-      os.rename(bakPath, binPath);
-      throw new Error("no se pudo instalar el binario nuevo (errno " + renamed + "), se restauró el anterior");
+    // Validar el binario instalado
+    const [st] = os.stat(binPath);
+    const head = readHead20(binPath);
+    if (!st || !isElfX64(head, st.size)) {
+      // restaurar respaldos
+      await runUpdateScript(
+        "set -e; [ -f \"$1/takashi-bot.bak\" ] && cp -f \"$1/takashi-bot.bak\" \"$1/takashi-bot\"; if [ -d \"$1/plugins.bak\" ]; then rm -rf \"$1/plugins\"; cp -r \"$1/plugins.bak\" \"$1/plugins\"; fi; exit 0",
+        [workDir], baseDir, signal, 30000
+      ).catch(() => {});
+      throw new Error("el binario descargado no es un Linux x86_64 válido; se restauraron los archivos anteriores");
     }
 
     const state = loadState(baseDir);
@@ -196,23 +260,28 @@ async function applyUpdate(ctx, info, repo, prefix) {
       "*✅ Actualización instalada*",
       "",
       "*Commit:* `" + shortSha(info.sha) + "`",
-      "*Tamaño:* " + (size / 1048576).toFixed(2) + " MB",
-      "*Copia de seguridad:* `takashi-bot.bak`",
       "*Cambio:* " + info.message,
+      "*Incluye:* binario, plugins, scraper, media, `index.js` y `bin/ffmpeg`",
+      "*Respaldos:* `takashi-bot.bak` y `plugins.bak`",
       "",
       "Reiniciando el bot para aplicar los cambios…",
       "El supervisor (index.js) relanzará takashi-bot automáticamente en unos segundos."
     ].join("\n"));
     restart = true;
   } finally {
-    res.release?.();
-    os.remove(tmpPath);
+    os.remove(baseDir + "/.update.exit");
+    os.remove(baseDir + "/.update.err");
+    try {
+      const rm = std.popen("rm -rf " + shQuote(workDir), "r");
+      if (rm) { rm.readAsString(); rm.close(); }
+    } catch {}
   }
   if (restart) {
     await new Promise((resolve) => setTimeout(resolve, 1200));
     std.exit(3);
   }
 }
+
 export default {
   name: "update",
   commands: ["update", "actualizar"],
