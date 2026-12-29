@@ -192,11 +192,11 @@ async function cmdSignificado(ctx, query) {
 
 export default {
   name: "search",
-  commands: ["google", "wiki", "imdb", "letra", "anime", "libros", "noticias", "significado"],
+  commands: ["google", "wiki", "imdb", "letra", "libros", "noticias", "significado"],
   aliases: ["buscar", "search", "wikipedia", "lyrics", "libro", "noticia"],
   category: "tools",
-  description: "Búsquedas web, Wikipedia, IMDb, letras, anime, libros, noticias y diccionario",
-  usage: "google <texto> | wiki <tema> | imdb <título> | letra <canción> | anime <nombre> | libros <título> | noticias <tema> | significado <palabra>",
+  description: "Búsquedas web, Wikipedia, IMDb, letras, libros, noticias y diccionario",
+  usage: "google <texto> | wiki <tema> | imdb <título> | letra <canción> | libros <título> | noticias <tema> | significado <palabra>",
   cooldownMs: 2500,
   timeoutMs: 60000,
   async run(ctx) {
@@ -207,7 +207,6 @@ export default {
       if (cmd === "wiki" || cmd === "wikipedia") return await cmdWiki(ctx, input);
       if (cmd === "imdb") return await cmdImdb(ctx, input);
       if (cmd === "letra" || cmd === "lyrics") return await cmdLyrics(ctx, input);
-      if (cmd === "anime") return await cmdAnime(ctx, input);
       if (cmd === "libros" || cmd === "libro") return await cmdLibros(ctx, input);
       if (cmd === "noticias" || cmd === "noticia") return await cmdNoticias(ctx, input);
       if (cmd === "significado") return await cmdSignificado(ctx, input);
