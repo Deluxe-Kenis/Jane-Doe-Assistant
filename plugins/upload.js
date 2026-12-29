@@ -122,7 +122,7 @@ async function uploadWithCurl(signal, inPath, fileName, mime, expire, dir) {
   const errPath = dir + "/curl.err";
   const exitPath = dir + "/exit";
   const script = "command -v curl >/dev/null 2>&1 || exit 127; " +
-    "curl -sS --connect-timeout 20 --max-time 900 -X POST \"" + ENDPOINT + "\" " +
+    "curl -sS --connect-timeout 15 --max-time 300 -X POST \"" + ENDPOINT + "\" " +
     "-H \"x-expire: $5\" -F \"file=@$1;filename=$2;type=$3\" -o \"$6\" 2>\"$7\"";
   const args = [inPath, fileName, mime, exitPath, expire, outPath, errPath].map(shellQuote).join(" ");
   const wrapper = "sh -c '(" + script + "); echo $? > \"$4\"' _ " + args + " >/dev/null 2>&1 &";
@@ -131,7 +131,7 @@ async function uploadWithCurl(signal, inPath, fileName, mime, expire, dir) {
   proc.readAsString();
   proc.close();
 
-  const deadline = Date.now() + 930000;
+  const deadline = Date.now() + 330000;
   let raw = null;
   while (Date.now() < deadline) {
     if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error("subida cancelada");
@@ -161,16 +161,19 @@ function parseResponse(raw) {
   return data;
 }
 async function uploadWithFetch(fetch, signal, bytes, fileName, mime, expire) {
-  const form = new FormData();
-  form.append("file", new Blob([bytes], { type: mime }), fileName);
   const res = await fetch(ENDPOINT, {
     method: "POST",
     signal,
     maxBytes: 1024 * 1024,
-    timeoutMs: 120000,
-    headers: { "x-expire": expire },
-    body: form
+    timeoutMs: 60000,
+    headers: {
+      "x-filename": encodeURIComponent(fileName),
+      "x-expire": expire,
+      "content-type": mime
+    },
+    body: bytes
   });
+  if (!res.ok) throw new Error("el servidor devolvió HTTP " + res.status);
   return parseResponse(await res.text());
 }
 
@@ -182,8 +185,9 @@ export default {
   description: "Sube un archivo de WhatsApp a Kadokun Cloud y devuelve el enlace directo",
   usage: "#upload [1h|1d|7d|30d|perm] (responde a un archivo)",
   cooldownMs: 2000,
-  timeoutMs: 9e5,
+  timeoutMs: 36e4,
   async run(ctx) {
+    const t0 = Date.now();
     const { m, argv, fetch, signal, downloadMedia, usedPrefix } = ctx;
     const prefix = usedPrefix || "#";
     const arg = String(argv[0] || "").toLowerCase();
@@ -208,8 +212,10 @@ export default {
     const dir = makeTempDir(ctx.config);
     let inPath;
     try {
-      await m.reply("⬆️ Descargando y subiendo a Kadokun Cloud…");
-      const source = await downloadMedia(target.proto, { maxBytes: MAX_BYTES, timeoutMs: 18e4, signal });
+      await m.reply("⬇️ Descargando el archivo de WhatsApp…");
+      const tDown = Date.now();
+      const source = await downloadMedia(target.proto, { maxBytes: MAX_BYTES, timeoutMs: 9e4, signal });
+      const downMs = Date.now() - tDown;
       const size = Number(source.size || declared || 0);
       if (size > MAX_BYTES) throw new Error("el archivo supera el límite de 100 MB");
       if (source.path) {
@@ -221,7 +227,10 @@ export default {
       const mime = safeMime(source.mime || node.mimetype);
       const fileName = safeFileName(source.fileName || node.fileName, mime);
 
+      await m.reply("⬆️ Subiendo *" + fileName + "* (" + fmtSize(size) + ") a Kadokun Cloud…");
+      const tUp = Date.now();
       let result;
+      let method = "curl";
       try {
         result = await uploadWithCurl(signal, inPath, fileName, mime, expire, dir);
       } catch (e) {
@@ -230,7 +239,8 @@ export default {
         result = { missingCurl: true, curlError: e.message };
       }
       if (result.missingCurl) {
-        if (size <= MAX_FETCH_BYTES && typeof FormData !== "undefined" && typeof Blob !== "undefined") {
+        method = "fetch";
+        if (size <= MAX_FETCH_BYTES) {
           const file = std.open(inPath, "rb");
           if (!file) throw new Error("no se pudo leer el archivo para subirlo");
           let bytes;
@@ -238,11 +248,16 @@ export default {
             const [st] = os.stat(inPath);
             bytes = new Uint8Array(file.readAsArrayBuffer(st.size));
           } finally { file.close(); }
-          result = await uploadWithFetch(fetch, signal, bytes, fileName, mime, expire);
+          try {
+            result = await uploadWithFetch(fetch, signal, bytes, fileName, mime, expire);
+          } catch (e) {
+            throw new Error("no se pudo subir (falta curl o fetch no admite POST): " + e.message);
+          }
         } else {
           throw new Error("falta curl en el servidor para subir archivos grandes (instálalo con: apt install curl)");
         }
       }
+      console.log("UPLOAD-TIMING:down=" + downMs + " up=" + (Date.now() - tUp) + " total=" + (Date.now() - t0) + " bytes=" + size + " method=" + method + " storage=" + (result.storage || "?"));
 
       const body = [
         "*⌜ Kadokun Cloud · Link listo ⌟*",
