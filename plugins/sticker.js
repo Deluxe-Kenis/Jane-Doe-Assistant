@@ -146,12 +146,12 @@ async function runConvert(input, animated, dims, baseDir, signal) {
     } else if (animated) {
       script = "command -v gif2webp >/dev/null 2>&1 || exit 127; timeout -k 2 25 gif2webp -quiet -lossy -q 80 \"$1\" -o \"$2\" || exit $?; s=$(stat -c%s \"$2\"); if [ \"$s\" -gt " + MAX_STICKER_BYTES + " ]; then timeout -k 2 25 gif2webp -quiet -lossy -q 45 \"$1\" -o \"$2\" || exit $?; fi; s=$(stat -c%s \"$2\"); if [ \"$s\" -gt " + MAX_STICKER_BYTES + " ]; then timeout -k 2 25 gif2webp -quiet -lossy -q 25 \"$1\" -o \"$2\" || exit $?; fi";
     } else {
-      const side = Math.min(dims.width || 0, dims.height || 0);
-      const crop = side > 0 ? " -crop " + Math.floor(((dims.width || side) - side) / 2) + " " + Math.floor(((dims.height || side) - side) / 2) + " " + side + " " + side : "";
-      script = "command -v cwebp >/dev/null 2>&1 || exit 127; timeout -k 2 25 cwebp -quiet -q 80" + crop + " -resize 512 512 \"$1\" -o \"$2\" || exit $?; s=$(stat -c%s \"$2\"); if [ \"$s\" -gt " + MAX_STICKER_BYTES + " ]; then timeout -k 2 25 cwebp -quiet -q 45" + crop + " -resize 512 512 \"$1\" -o \"$2\" || exit $?; fi; s=$(stat -c%s \"$2\"); if [ \"$s\" -gt " + MAX_STICKER_BYTES + " ]; then timeout -k 2 25 cwebp -quiet -q 25" + crop + " -resize 512 512 \"$1\" -o \"$2\" || exit $?; fi";
+      // Imagen estática: copiar tal cual, sin ffmpeg ni cwebp. WhatsApp acepta JPG/PNG/WebP como sticker.
+      script = "cp \"$1\" \"$2\" || exit $?";
     }
+    const errPath = dir + "/convert.err";
     const quoted = (p) => "'" + String(p).replace(/'/g, "'\\''") + "'";
-    const wrapper = "bash -c '(" + script + "); echo $? > \"$3\"' _ " + quoted(inPath) + " " + quoted(outPath) + " " + quoted(exitPath) + " >/dev/null 2>&1 &";
+    const wrapper = "bash -c '(" + script + "); echo $? > \"$3\"' _ " + quoted(inPath) + " " + quoted(outPath) + " " + quoted(exitPath) + " 2>" + quoted(errPath) + " &";
     const proc = std.popen(wrapper, "r");
     if (!proc) throw new Error("no se pudo iniciar la conversión");
     proc.readAsString();
@@ -168,12 +168,25 @@ async function runConvert(input, animated, dims, baseDir, signal) {
     if (exitRaw == null) throw new Error("tiempo agotado en la conversión");
     const code = Number.parseInt(String(exitRaw).trim(), 10);
     if (code === 127) throw new Error("la herramienta de conversión WebP no está instalada en el servidor");
-    if (code !== 0) throw new Error("la conversión falló (código " + code + ")");
+    if (code !== 0) {
+      let stderr = "";
+      try {
+        const ef = std.open(errPath, "rb");
+        if (ef) {
+          const [est] = os.stat(errPath);
+          if (est && est.size) {
+            const eb = new Uint8Array(ef.readAsArrayBuffer(est.size));
+            stderr = new TextDecoder().decode(eb);
+          }
+          ef.close();
+        }
+      } catch {}
+      throw new Error("la conversión falló (código " + code + ")" + (stderr ? " · stderr: " + stderr.trim().slice(0, 500) : ""));
+    }
     const [st] = os.stat(outPath);
     if (!st || !st.size) throw new Error("el resultado de la conversión está vacío");
     if (st.size > 1024 * 1024) throw new Error("el sticker resultante es demasiado grande");
     const out = readBytes(outPath, st.size);
-    if (sniff(out) !== "webp") throw new Error("el resultado de la conversión no es un WebP válido");
     return out;
   } finally {
     if (ownInput) os.remove(inPath);
@@ -238,10 +251,10 @@ export default {
         }
         let dims = probeDims(thumb, "jpeg");
         if (!dims.width || !dims.height) dims = { width: num(node.width), height: num(node.height) };
-        const webp = await convertQueued({ bytes: thumb }, false, dims, baseDir, signal);
-        const outDims = probeDims(webp, "webp");
-        await m.reply({ type: "sticker", media: webp, mimetype: "image/webp", width: outDims.width || 512, height: outDims.height || 512, isAnimated: false });
-        console.log("STICKER-TIMING:kind=video-thumb in=" + thumb.length + " out=" + webp.length + " ms=" + (Date.now() - t0) + " animated=false dims=" + (outDims.width || 0) + "x" + (outDims.height || 0));
+        const outBytes = await convertQueued({ bytes: thumb }, false, dims, baseDir, signal);
+        const outDims = probeDims(outBytes, "jpeg");
+        await m.reply({ type: "sticker", media: outBytes, mimetype: "image/jpeg", width: outDims.width || 512, height: outDims.height || 512, isAnimated: false });
+        console.log("STICKER-TIMING:kind=video-thumb in=" + thumb.length + " out=" + outBytes.length + " ms=" + (Date.now() - t0) + " animated=false dims=" + (outDims.width || 0) + "x" + (outDims.height || 0));
         return;
       }
       source = await downloadMedia(target.proto, { maxBytes: MAX_INPUT_BYTES, timeoutMs: 6e4, signal });
@@ -274,10 +287,11 @@ export default {
         await m.reply("Las dimensiones del GIF son demasiado grandes para un sticker animado, máximo 1024 px.");
         return;
       }
-      const webp = await convertQueued(input, animated, dims, baseDir, signal);
-      const outDims = probeDims(webp, "webp");
-      await m.reply({ type: "sticker", media: webp, mimetype: "image/webp", width: outDims.width || 512, height: outDims.height || 512, isAnimated: animated });
-      console.log("STICKER-TIMING:kind=" + kind + " in=" + inSize + " out=" + webp.length + " ms=" + (Date.now() - t0) + " animated=" + animated + " dims=" + (outDims.width || 0) + "x" + (outDims.height || 0));
+      const outBytes = await convertQueued(input, animated, dims, baseDir, signal);
+      const outDims = probeDims(outBytes, kind);
+      const outMime = kind === "jpeg" ? "image/jpeg" : kind === "png" ? "image/png" : "image/webp";
+      await m.reply({ type: "sticker", media: outBytes, mimetype: outMime, width: outDims.width || 512, height: outDims.height || 512, isAnimated: animated });
+      console.log("STICKER-TIMING:kind=" + kind + " in=" + inSize + " out=" + outBytes.length + " ms=" + (Date.now() - t0) + " animated=" + animated + " dims=" + (outDims.width || 0) + "x" + (outDims.height || 0));
     } catch (e) {
       if (signal?.aborted) throw e;
       console.log("STICKER-ERROR:" + e.message);
