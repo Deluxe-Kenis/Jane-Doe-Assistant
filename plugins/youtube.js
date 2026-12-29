@@ -1,6 +1,7 @@
 import * as std from "mbjs:std";
 import * as os from "mbjs:os";
 import { parseVideoId, resolveVideo, searchVideos } from "../scraper/innertube.js";
+import { Canvas, cleanText, parseColor, mix, softBlob, iconBolt, iconSpark, iconClock, iconGlobe, iconDiamond, dot, poly, ring, vectorTextWidth, drawVectorText, makeTempDir, ensureMediaDir, writePpm, convertToJpg, shellQuote } from "../lib/glass.js";
 const MAX_BYTES = 16 * 1024 * 1024;
 const MAX_DURATION = 1800;
 let active = 0;
@@ -449,6 +450,239 @@ async function thumbBytes(fetch, signal, url) {
   }
   return null;
 }
+
+function writeBytesFile(path, bytes) {
+  const f = std.open(path, "wb");
+  if (!f) throw new Error("no se pudo escribir archivo temporal");
+  try { f.write(bytes.buffer, bytes.byteOffset, bytes.byteLength); } finally { f.close(); }
+}
+function readBytesFile(path, size) {
+  const f = std.open(path, "rb");
+  if (!f) throw new Error("no se pudo leer archivo");
+  try { return new Uint8Array(f.readAsArrayBuffer(size)); } finally { f.close(); }
+}
+async function runFfmpegSimple(args, dir, signal) {
+  const exitPath = dir + "/ff.exit", errPath = dir + "/ff.err";
+  const script = "command -v ffmpeg >/dev/null 2>&1 || exit 127; ffmpeg -v error -y " + args.map(shellQuote).join(" ") + " 2>" + shellQuote(errPath) + "; echo $? > " + shellQuote(exitPath);
+  const wrapper = "sh -c " + shellQuote(script) + " >/dev/null 2>&1 &";
+  const proc = std.popen(wrapper, "r");
+  if (!proc) return 127;
+  proc.readAsString(); proc.close();
+  const deadline = Date.now() + 25000;
+  let raw = null;
+  while (Date.now() < deadline) {
+    if (signal?.aborted) return -1;
+    raw = std.loadFile(exitPath);
+    if (raw != null && String(raw).trim() !== "") break;
+    raw = null;
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  if (raw == null) return -2;
+  return Number.parseInt(String(raw).trim(), 10);
+}
+async function thumbRgbSmall(thumbBytes, baseDir, signal) {
+  if (!thumbBytes?.length) return null;
+  let dir = null;
+  try {
+    dir = makeTempDir(baseDir || ".");
+    const jpg = dir + "/t.jpg", rgb = dir + "/t.rgb";
+    writeBytesFile(jpg, thumbBytes);
+    const code = await runFfmpegSimple(["-i", jpg, "-vf", "scale=64:36:force_original_aspect_ratio=increase,crop=64:36", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", rgb], dir, signal);
+    if (code !== 0) return null;
+    const [st] = os.stat(rgb);
+    if (!st || st.size !== 64 * 36 * 3) return null;
+    return { w: 64, h: 36, px: readBytesFile(rgb, st.size) };
+  } catch (e) {
+    console.log("YT-THUMB-RGB-ERROR:" + e.message);
+    return null;
+  } finally {
+    if (dir) {
+      for (const n of ["t.jpg", "t.rgb", "ff.exit", "ff.err"]) os.remove(dir + "/" + n);
+      os.remove(dir);
+    }
+  }
+}
+function wrapVectorTitle(rawTitle, maxWidth) {
+  let clean = String(rawTitle || "").replace(/[^\x20-\x7E\u00C0-\u017F]/g, " ").replace(/\s+/g, " ").trim();
+  clean = cleanText(clean);
+  const words = clean.split(" ").filter(Boolean);
+  for (const size of [29, 25, 21]) {
+    const lines = [];
+    let cur = "";
+    for (const w of words) {
+      const test = cur ? cur + " " + w : w;
+      if (vectorTextWidth(test, size) <= maxWidth) cur = test;
+      else {
+        if (cur) lines.push(cur);
+        cur = w;
+      }
+    }
+    if (cur) lines.push(cur);
+    if (lines.length <= 2) return { lines, size };
+  }
+  let l1 = words.join(" ").slice(0, 30);
+  let l2 = words.join(" ").slice(30, 60);
+  return { lines: [l1, l2 + "..."], size: 19 };
+}
+function fmtViews(n) {
+  const v = Number(n || 0);
+  if (!v) return "-";
+  if (v >= 1e9) return (v / 1e9).toFixed(1) + "B";
+  if (v >= 1e6) return (v / 1e6).toFixed(1) + "M";
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + "K";
+  return String(Math.floor(v));
+}
+function drawPlayCanvas(thumbRgb, info, videoId, botName) {
+  const W = 960, H = 540;
+  const cv = new Canvas(W, H);
+  const ink = parseColor("#f8fafc"), muted = parseColor("#cbd5e1"), dim = parseColor("#94a3b8");
+  const red = parseColor("#f87171"), cyan = parseColor("#38bdf8"), green = parseColor("#34d399"), violet = parseColor("#a78bfa"), dark = parseColor("#0b1220");
+
+  if (thumbRgb) {
+    const { w: sw, h: sh, px } = thumbRgb;
+    const x0s = new Int32Array(W), x1s = new Int32Array(W), txs = new Float32Array(W);
+    for (let x = 0; x < W; x++) {
+      const fx = Math.max(0, Math.min(sw - 1.001, ((x + 0.5) / W) * sw - 0.5));
+      const ix = Math.floor(fx);
+      x0s[x] = ix; x1s[x] = Math.min(sw - 1, ix + 1); txs[x] = fx - ix;
+    }
+    for (let y = 0; y < H; y++) {
+      const fy = Math.max(0, Math.min(sh - 1.001, ((y + 0.5) / H) * sh - 0.5));
+      const iy = Math.floor(fy), iy1 = Math.min(sh - 1, iy + 1), ty = fy - iy;
+      const bottom = 0.18 + 0.5 * (y / (H - 1));
+      for (let x = 0; x < W; x++) {
+        const x0 = x0s[x], x1 = x1s[x], tx = txs[x];
+        const i00 = (iy * sw + x0) * 3, i10 = (iy * sw + x1) * 3, i01 = (iy1 * sw + x0) * 3, i11 = (iy1 * sw + x1) * 3;
+        const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+        const r = px[i00] * w00 + px[i10] * w10 + px[i01] * w01 + px[i11] * w11;
+        const g = px[i00 + 1] * w00 + px[i10 + 1] * w10 + px[i01 + 1] * w01 + px[i11 + 1] * w11;
+        const b = px[i00 + 2] * w00 + px[i10 + 2] * w10 + px[i01 + 2] * w01 + px[i11 + 2] * w11;
+        const base = mix([r, g, b], dark, 0.52);
+        cv.set(x, y, base, 1);
+        cv.set(x, y, [3, 7, 15], bottom);
+      }
+    }
+  } else {
+    for (let y = 0; y < H; y++) cv.hline(0, W - 1, y, mix(parseColor("#0b1220"), parseColor("#111c33"), y / H), 1);
+    softBlob(cv, 120, 100, 260, parseColor("#2563eb"), 0.35);
+    softBlob(cv, 860, 420, 300, parseColor("#7c3aed"), 0.32);
+    softBlob(cv, 840, 80, 220, parseColor("#ef4444"), 0.22);
+  }
+
+  const glass = (x, y, w, h, r, alpha = 0.42) => {
+    cv.roundRect(x - 2, y + 6, w + 4, h, r + 2, [3, 7, 15], 0.35);
+    cv.roundRect(x - 1, y - 1, w + 2, h + 2, r + 1, [255, 255, 255], 0.3);
+    cv.roundRect(x, y, w, h, r, [15, 23, 42], alpha);
+    cv.hline(x + r, x + w - r, y + 3, [255, 255, 255], 0.22);
+  };
+
+  const bot = cleanText(botName || "JANE DOE ASSISTANT").slice(0, 20);
+  const pillW = Math.max(220, cv.textWidth(bot, 2) + 76);
+  glass(40, 24, pillW, 44, 22, 0.45);
+  iconBolt(cv, 66, 46, 6, red);
+  cv.text(bot, 84, 39, 2, ink);
+  glass(W - 176, 24, 136, 44, 22, 0.45);
+  dot(cv, W - 150, 46, 5, red, 1);
+  cv.text("YOUTUBE", W - 134, 39, 2, ink);
+
+  glass(40, 88, 880, 242, 30, 0.44);
+  iconSpark(cv, 70, 120, 7, cyan);
+  cv.text("RESULTADO", 90, 113, 2, muted);
+
+  const wrapped = wrapVectorTitle(info.title || "YouTube", 560);
+  const lineStep = Math.round(wrapped.size * 1.68);
+  for (let i = 0; i < wrapped.lines.length; i++) {
+    drawVectorText(cv, wrapped.lines[i], 72, 132 + i * lineStep, wrapped.size, ink);
+  }
+  const titleBottom = 132 + (wrapped.lines.length - 1) * lineStep + Math.round(wrapped.size * 1.16);
+  const author = "CANAL: " + cleanText(info.author || "DESCONOCIDO");
+  cv.text(author.slice(0, 46), 72, Math.min(246, titleBottom + 8), 2, muted);
+  cv.roundRect(72, 278, 54, 5, 2.5, red, 0.9);
+  cv.roundRect(132, 278, 18, 5, 2.5, cyan, 0.5);
+
+  // Círculo de play
+  glass(700, 114, 172, 172, 86, 0.26);
+  ring(cv, 786, 200, 46, red, 3, 0.85);
+  poly(cv, [[776, 178], [776, 222], [812, 200]], ink, 1);
+  cv.textCenter("ELEGI FORMATO", 786, 292, 2, muted);
+
+  // Tarjetas inferiores
+  const cards = [
+    ["DURACION", fmtDuration(info.duration || 0), iconClock, cyan],
+    ["VISTAS", fmtViews(info.views), iconGlobe, green],
+    ["AUTOR", cleanText(info.author || "-").slice(0, 11), iconDiamond, violet],
+    ["VIDEO ID", videoId, iconBolt, red]
+  ];
+  const gap = 16, cw = Math.floor((880 - gap * 3) / 4);
+  for (let i = 0; i < cards.length; i++) {
+    const x = 40 + i * (cw + gap);
+    glass(x, 346, cw, 124, 24, 0.42);
+    cards[i][2](cv, x + 28, 374, 6, cards[i][3]);
+    cv.text(cards[i][0], x + 50, 367, 2, muted);
+    const val = cards[i][1];
+    const sc = val.length <= 6 ? 4 : val.length <= 9 ? 3 : 2;
+    cv.text(val, x + 24, 406, sc, ink);
+    cv.roundRect(x + 24, 446, 34, 4, 2, cards[i][3], 0.75);
+    cv.roundRect(x + 64, 446, 12, 4, 2, cards[i][3], 0.35);
+  }
+  const foot = "MBJS (MOCHIBERRY) + ZAPO  ·  JANE DOE ASSISTANT";
+  cv.textCenter(foot, W / 2, 496, 2, dim);
+  return cv;
+}
+async function buildPlayPreview(ctx, info, videoId, thumbBytes, prefix) {
+  const { m, config, signal } = ctx;
+  const baseDir = config?.baseDir || ".";
+  const rgb = await thumbRgbSmall(thumbBytes, baseDir, signal);
+  const cv = drawPlayCanvas(rgb, info, videoId, config?.bot?.name);
+  let tmpDir = null;
+  let relPath = null;
+  let bytes = null;
+  try {
+    tmpDir = makeTempDir(baseDir);
+    ensureMediaDir(baseDir);
+    const ppm = tmpDir + "/play.ppm";
+    const jpg = tmpDir + "/play.jpg";
+    writePpm(ppm, cv);
+    await convertToJpg(ppm, jpg, tmpDir, signal);
+    const [st] = os.stat(jpg);
+    if (st && st.size) bytes = readBytesFile(jpg, st.size);
+    if (bytes) {
+      relPath = "media/yt-" + String(videoId).replace(/[^0-9A-Za-z_-]/g, "") + ".jpg";
+      writeBytesFile(baseDir + "/" + relPath, bytes);
+    }
+  } finally {
+    if (tmpDir) {
+      for (const n of ["play.ppm", "play.jpg", "ff.exit", "ff.err"]) os.remove(tmpDir + "/" + n);
+      os.remove(tmpDir);
+    }
+  }
+  const body = "*▶️ " + String(info.title || "YouTube").slice(0, 140) + "*\n" +
+    (info.author ? "*Canal:* " + info.author + "\n" : "") +
+    "*Duración:* " + fmtDuration(info.duration || 0) + "\n" +
+    "*Vistas:* " + fmtViews(info.views) + "\n\n" +
+    "Elegí cómo querés descargarlo:";
+  const buttons = [
+    { type: "quick_reply", display_text: "🎬 Video", id: prefix + "play video " + videoId },
+    { type: "quick_reply", display_text: "🎵 Música", id: prefix + "play audio " + videoId }
+  ];
+  if (relPath) {
+    try {
+      await m.buttons({ media: relPath, title: config.bot.name, footer: config.bot.name, body, buttons });
+      return;
+    } catch (e) {
+      console.log("YT-PLAY-BUTTONS-ERROR:" + e.message);
+    }
+  }
+  try {
+    await m.buttons({ title: config.bot.name, footer: config.bot.name, body, buttons });
+    return;
+  } catch (e) {
+    console.log("YT-PLAY-BUTTONS2-ERROR:" + e.message);
+  }
+  if (bytes) await m.reply({ type: "image", media: bytes, mimetype: "image/jpeg", caption: body });
+  else await m.reply(body);
+}
+
 export default {
   name: "youtube",
   commands: ["yta", "ytmp3", "ytv", "ytmp4", "play", "ytplay", "ytsearch"],
@@ -457,7 +691,7 @@ export default {
   usage: "yta <enlace> | ytv <enlace> | play <título>",
   cooldownMs: 5000,
   timeoutMs: 240000,
-  async run({ m, args, fetch, signal }) {
+  async run({ m, args, fetch, signal, config, usedPrefix }) {
     const command = String(m.command || "").toLowerCase();
     const input = String(args || "").trim();
     const timing = {};
@@ -467,8 +701,19 @@ export default {
     const temps = [];
     try {
       if (!input) return m.reply("Ejemplo: #yta <enlace de YouTube>, #ytv <enlace de YouTube>, o #play <nombre de canción>");
+      let mode = null;
+      {
+        const mm = input.match(/^(video|vid|mp4|musica|música|music|audio|mp3)\s+(\S+)$/i);
+        if (mm) {
+          const tgt = mm[2];
+          if (parseVideoId(tgt) || /^[A-Za-z0-9_-]{11}$/.test(tgt)) {
+            mode = /^(video|vid|mp4)$/i.test(mm[1]) ? "video" : "audio";
+            input = tgt;
+          }
+        }
+      }
       if (/list=|playlist/i.test(input) && !parseVideoId(input)) return m.reply("Las listas de reproducción aún no están soportadas, envía los enlaces de video uno por uno.");
-      let videoId = parseVideoId(input);
+      let videoId = parseVideoId(input) || (/^[A-Za-z0-9_-]{11}$/.test(input) ? input : null);
       if (command === "ytsearch" || command === "play" || command === "ytplay") {
         if (!videoId) {
           const t0 = Date.now();
@@ -496,10 +741,18 @@ export default {
       if (!info.audio) return m.reply("El formato de audio no está disponible para este video.");
       if (info.audio.size > MAX_BYTES) return m.reply("El audio es demasiado grande para enviarlo por WhatsApp (" + Math.round(info.audio.size / 1048576) + " MB).");
       const thumbPromise = thumbBytes(fetch, signal, info.thumbnail);
-      const wantVideo = command === "ytv" || command === "ytmp4";
+      const isPlayCmd = command === "play" || command === "ytplay";
+      if (isPlayCmd && !mode) {
+        const thumb = await thumbPromise;
+        await buildPlayPreview({ m, config, signal }, info, videoId, thumb, usedPrefix || "#");
+        logTiming("preview");
+        return;
+      }
+      const wantVideo = command === "ytv" || command === "ytmp4" || mode === "video";
       if (!wantVideo) {
         const thumb = await thumbPromise;
-        if (thumb) await m.reply({ type: "image", media: thumb, mimetype: "image/jpeg", caption: captionOf(info, "audio") });
+        if (mode) await m.reply("🎵 Descargando audio…");
+        else if (thumb) await m.reply({ type: "image", media: thumb, mimetype: "image/jpeg", caption: captionOf(info, "audio") });
         else await m.reply(captionOf(info, "audio"));
         const tDl = Date.now();
         const audio = await downloadSpool(fetch, signal, info.audio.url, info.ua, MAX_BYTES, info.audio.size);
@@ -523,7 +776,8 @@ export default {
       if (!chosen) return m.reply("Este video es demasiado grande para enviarse por WhatsApp en las resoluciones disponibles.");
       timing.height = chosen.height;
       const captionThumb = await thumbPromise;
-      if (captionThumb) await m.reply({ type: "image", media: captionThumb, mimetype: "image/jpeg", caption: captionOf(info, "video") });
+      if (mode) await m.reply("🎬 Descargando video…");
+      else if (captionThumb) await m.reply({ type: "image", media: captionThumb, mimetype: "image/jpeg", caption: captionOf(info, "video") });
       else await m.reply(captionOf(info, "video"));
       const tDl = Date.now();
       const [video, audio] = await Promise.all([
