@@ -326,7 +326,7 @@ export default {
       const buttons = [
         { type: "quick_reply", display_text: "⬆️ Subir otro", id: prefix + "upload" },
         { type: "quick_reply", display_text: "📋 Menú", id: prefix + "menu" },
-        { type: "quick_reply", display_text: "🤖 Ping", id: prefix + "ping" }
+        { type: "quick_reply", display_text: "👑 Dueño", id: prefix + "owner" }
       ];
       const baseDir = ctx.config?.baseDir || ".";
       // Texto primero: si el host se cuelga generando el thumbnail
@@ -334,29 +334,43 @@ export default {
       await m.reply(body);
       let banner = null;
       try {
-        banner = await getBannerPath(baseDir, signal);
+        await getBannerPath(baseDir, signal);
       } catch (e) {
         console.log("UPLOAD-BANNER-ERROR:" + e.message);
       }
+      // Igual que menu.js: ruta relativa a media/ para el header-media.
       try {
-        const [st] = os.stat(banner);
-        console.log("BANNER-STAT:" + banner + " size=" + (st ? st.size : "null"));
+        const [st] = os.stat("media/kadokun-banner.jpg");
+        if (st && st.size > 0) banner = "media/kadokun-banner.jpg";
+      } catch {}
+      try {
+        const [st] = os.stat(banner || "media/kadokun-banner.jpg");
+        console.log("BANNER-STAT:" + (banner || "media/kadokun-banner.jpg") + " size=" + (st ? st.size : "null"));
       } catch (e) {
-        console.log("BANNER-STAT-ERROR:" + banner + " " + e.message);
+        console.log("BANNER-STAT-ERROR:" + (banner || "") + " " + e.message);
       }
       const card = {
-        title: "Kadokun Cloud · Link listo",
-        footer: result.url,
-        body: "Link: " + result.url,
+        title: "Kadokun Cloud",
+        footer: config?.bot?.name || "Jane Doe Assistant",
+        body: "*⌜ Kadokun Cloud · Link listo ⌟*\n\nSubida completada. El link está en el mensaje anterior.",
         buttons
       };
+      console.log("UPLOAD-BUTTONS-START:media=" + (banner || "none"));
       try {
-        await m.buttons(banner ? { ...card, media: banner } : card);
+        await Promise.race([
+          m.buttons(banner ? { media: banner, ...card } : card),
+          sleep(20000).then(() => { throw new Error("m.buttons no respondió en 20 s"); })
+        ]);
+        console.log("UPLOAD-BUTTONS-OK");
       } catch (e) {
         console.log("UPLOAD-BUTTONS-ERROR:" + e.message);
         if (banner) {
           try {
-            await m.buttons(card);
+            await Promise.race([
+              m.buttons(card),
+              sleep(15000).then(() => { throw new Error("m.buttons sin imagen no respondió en 15 s"); })
+            ]);
+            console.log("UPLOAD-BUTTONS-OK-NOMEDIA");
           } catch (e2) {
             console.log("UPLOAD-BUTTONS-NOMEDIA-ERROR:" + e2.message);
           }
