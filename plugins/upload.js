@@ -322,12 +322,11 @@ export default {
         "*Link directo:*",
         result.url
       ].join("\n");
-      // El link va siempre en un mensaje normal: algunos clientes no muestran el
-      // cuerpo de los mensajes interactivos, solo los botones.
+      // El link va siempre en un mensaje de texto normal primero.
       const buttons = [
-        { type: "cta_copy", display_text: "📋 Copiar link", id: "copiar", copy_code: result.url },
-        { type: "cta_url", display_text: "🌐 Abrir", id: "abrir", url: result.url },
-        { type: "quick_reply", display_text: "⬆️ Subir otro", id: prefix + "upload" }
+        { type: "quick_reply", display_text: "⬆️ Subir otro", id: prefix + "upload" },
+        { type: "quick_reply", display_text: "📋 Menú", id: prefix + "menu" },
+        { type: "quick_reply", display_text: "🤖 Ping", id: prefix + "ping" }
       ];
       const baseDir = ctx.config?.baseDir || ".";
       // Texto primero: si el host se cuelga generando el thumbnail
@@ -345,16 +344,23 @@ export default {
       } catch (e) {
         console.log("BANNER-STAT-ERROR:" + banner + " " + e.message);
       }
+      const card = {
+        title: "Kadokun Cloud · Link listo",
+        footer: result.url,
+        body: "Link: " + result.url,
+        buttons
+      };
       try {
-        await m.buttons({
-          ...(banner ? { media: banner } : {}),
-          title: "Kadokun Cloud · Link listo",
-          footer: result.url,
-          body: "Toca para copiar o abrir el enlace:",
-          buttons
-        }).catch(() => {});
+        await m.buttons(banner ? { ...card, media: banner } : card);
       } catch (e) {
         console.log("UPLOAD-BUTTONS-ERROR:" + e.message);
+        if (banner) {
+          try {
+            await m.buttons(card);
+          } catch (e2) {
+            console.log("UPLOAD-BUTTONS-NOMEDIA-ERROR:" + e2.message);
+          }
+        }
       }
     } catch (e) {
       if (signal?.aborted) throw e;
