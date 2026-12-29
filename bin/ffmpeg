@@ -86,8 +86,12 @@ if (!real) {
 const candidates = buildCandidateArgs(process.argv.slice(2));
 let last = 0;
 for (const args of candidates) {
-  const res = spawnSync(real, args, { stdio: 'inherit' });
+  const res = spawnSync(real, args, { stdio: 'inherit', timeout: 8000 });
   if (res.error) {
+    if (res.error.code === 'ETIMEDOUT') {
+      last = 124;
+      continue;
+    }
     console.error('[bin/ffmpeg] ' + res.error.message);
     process.exit(127);
   }
