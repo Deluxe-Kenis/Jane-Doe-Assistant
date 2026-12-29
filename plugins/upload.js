@@ -176,6 +176,34 @@ async function uploadWithFetch(fetch, signal, bytes, fileName, mime, expire) {
   if (!res.ok) throw new Error("el servidor devolvió HTTP " + res.status);
   return parseResponse(await res.text());
 }
+async function fetchFile(fetch, signal, url, dir, name) {
+  const outPath = dir + "/" + name;
+  const exitPath = dir + "/banner.exit";
+  const script = "command -v curl >/dev/null 2>&1 || exit 127; " +
+    "curl -sS --connect-timeout 15 --max-time 30 -o \"$1\" \"$2\" 2>/dev/null; echo $? > \"$3\"";
+  const args = [outPath, url, exitPath].map(shellQuote).join(" ");
+  const wrapper = "sh -c '(" + script + ")' _ " + args + " >/dev/null 2>&1 &";
+  const proc = std.popen(wrapper, "r");
+  if (!proc) throw new Error("no se pudo iniciar la descarga del banner");
+  proc.readAsString();
+  proc.close();
+  const deadline = Date.now() + 45000;
+  let raw = null;
+  while (Date.now() < deadline) {
+    if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error("cancelado");
+    raw = std.loadFile(exitPath);
+    if (raw != null && String(raw).trim() !== "") break;
+    raw = null;
+    await sleep(100);
+  }
+  if (raw == null) throw new Error("tiempo agotado descargando el banner");
+  const code = Number.parseInt(String(raw).trim(), 10);
+  if (code === 127) throw new Error("falta curl para descargar el banner");
+  if (code !== 0) throw new Error("curl falló descargando el banner (código " + code + ")");
+  const [st] = os.stat(outPath);
+  if (!st || st.size === 0) throw new Error("el banner descargado está vacío");
+  return outPath;
+}
 
 export default {
   name: "upload",
@@ -280,20 +308,42 @@ export default {
         { type: "cta_url", display_text: "🌐 Abrir", id: "abrir", url: result.url },
         { type: "quick_reply", display_text: "⬆️ Subir otro", id: prefix + "upload" }
       ];
-      await m.buttons({
-        title: "Kadokun Cloud · Link listo",
-        footer: result.url,
-        body: "Toca para copiar o abrir el enlace:",
-        media: "https://cloud.kadokun.tech/my4vs9j7.png",
-        buttons
-      }).catch(() => {});
+      let bannerPath;
+      try {
+        bannerPath = await fetchFile(fetch, signal, "https://cloud.kadokun.tech/my4vs9j7.png", dir, "kadokun-banner.png");
+      } catch (e) {
+        console.log("UPLOAD-BANNER-ERROR:" + e.message);
+        bannerPath = null;
+      }
+      try {
+        await m.buttons({
+          title: "Kadokun Cloud · Link listo",
+          footer: result.url,
+          body: "Toca para copiar o abrir el enlace:",
+          media: bannerPath ? bannerPath : undefined,
+          buttons
+        });
+      } catch (e) {
+        console.log("UPLOAD-BUTTONS-ERROR:" + e.message);
+        try {
+          await m.buttons({
+            title: "Kadokun Cloud · Link listo",
+            footer: result.url,
+            body: "Toca para copiar o abrir el enlace:\n" + result.url,
+            buttons
+          });
+        } catch (e2) {
+          console.log("UPLOAD-BUTTONS-NOMEDIA-ERROR:" + e2.message);
+        }
+      }
     } catch (e) {
       if (signal?.aborted) throw e;
       console.log("UPLOAD-ERROR:" + e.message);
       await m.reply("⚠️ No se pudo subir el archivo: " + e.message);
     } finally {
       if (inPath && inPath.startsWith(dir + "/")) os.remove(inPath);
-      for (const name of ["out.json", "curl.err", "exit"]) os.remove(dir + "/" + name);
+      if (bannerPath && bannerPath.startsWith(dir + "/")) os.remove(bannerPath);
+      for (const name of ["out.json", "curl.err", "exit", "banner.exit"]) os.remove(dir + "/" + name);
       os.remove(dir);
     }
   }
