@@ -314,6 +314,7 @@ Los comandos empiezan con `#` en esta versión. Algunos para probar:
 | `#subbots` / `#subbot` | Panel y administración de subbots (solo dueño) |
 | `#autodownload` / `#autosticker` / `#autoia` | Automatizaciones por chat (en grupos: admin; en privado: dueño) |
 | `#warn` / `#warns` / `#unwarn` | Advertencias para miembros del grupo |
+| `#waifu` / `#animefoto` | Imagen aleatoria de anime con botón **⏭️ Siguiente** (`#menu anime` también muestra una imagen aleatoria con ese botón) |
 | `#groupinfo` | Muestra información del grupo (dentro de un grupo) |
 
 Escribe `#menu <comando>` para ver la ayuda de un comando, por ejemplo `#menu ping`.

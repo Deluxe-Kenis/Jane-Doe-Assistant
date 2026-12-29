@@ -1,5 +1,6 @@
 import * as os from "mbjs:os";
 import * as std from "mbjs:std";
+import { fetchRandomAnimeImage } from "../lib/anime-img.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const shellQuote = (p) => "'" + String(p).replace(/'/g, "'\\''") + "'";
@@ -106,7 +107,7 @@ const CATEGORY_DESC = {
   tools: "Busqueda web, imagenes, clima y herramientas",
   ai: "Inteligencia artificial: chat, textos e imagenes",
   logos: "Logos y efectos de texto con TextPro y Ephoto360",
-  anime: "Busqueda, info, episodios y descargas de anime",
+  anime: "Búsqueda, info, episodios, descargas e imágenes aleatorias de anime",
   fun: "Juegos y diversion para el grupo",
   maker: "Crea stickers a partir de imagenes y videos"
 };
@@ -786,7 +787,7 @@ async function convertToJpg(inPath, outPath, dir, signal) {
 }
 
 
-async function sendCategory(m, registry, prefix, tag, config, categories, signal) {
+async function sendCategory(m, registry, prefix, tag, config, categories, signal, fetch) {
   const plugins = registry.byCategory(tag);
   if (!plugins.length) {
     const plugin = registry.find(tag);
@@ -807,6 +808,7 @@ async function sendCategory(m, registry, prefix, tag, config, categories, signal
   const body = "*\u231C Menú " + title + " \u231F*\n\n" + rows;
   const footer = config.bot.name + " \u2014 " + (new Date()).getFullYear();
   const buttons = [
+    ...(tag === "anime" ? [{ type: "quick_reply", display_text: "⏭️ Siguiente", id: prefix + "menu anime" }] : []),
     { type: "quick_reply", display_text: "Menú principal", id: prefix + "menu" },
     { type: "quick_reply", display_text: "Ping", id: prefix + "ping" },
     { type: "quick_reply", display_text: "Dueño", id: prefix + "owner" }
@@ -816,38 +818,52 @@ async function sendCategory(m, registry, prefix, tag, config, categories, signal
   const total = String(categories.length).padStart(2, "0");
   const baseDir = config?.baseDir || ".";
   let media = null;
+  let imageInfo = null;
   let tmpDir = null;
-  try {
-    tmpDir = makeTempDir(baseDir);
-    const ppmPath = tmpDir + "/menu.ppm";
-    ensureMediaDir(baseDir);
-    const relPath = "media/submenu-" + tag + ".jpg";
-    const jpgPath = baseDir + "/" + relPath;
-    const cmdCount = sorted.reduce((n, p) => n + (p.commands?.length || 0), 0);
-    const pluginNames = sorted.map((p) => String(p.name || p.commands?.[0] || "").toUpperCase()).filter(Boolean);
-    const cv = drawMenuCanvas({
-      tag, title, caption: "Categoría",
-      description: CATEGORY_DESC[tag] || "Comandos disponibles del bot",
-      commands: cmdCount, plugins: sorted.length,
-      position, total, pluginNames,
-      accent: CATEGORY_ACCENT[tag] || "indigo",
-      botName: config.bot.name
-    });
-    writePpm(ppmPath, cv);
-    await convertToJpg(ppmPath, jpgPath, tmpDir, signal);
-    media = relPath;
-  } catch (e) {
-    if (signal?.aborted) throw e;
-    console.log("MENU-SUBMENU-CANVAS-ERROR:" + e.message);
-  } finally {
-    if (tmpDir) {
-      for (const n of ["menu.ppm", "ff.exit", "ff.err"]) os.remove(tmpDir + "/" + n);
-      os.remove(tmpDir);
+  if (tag === "anime" && typeof fetch === "function") {
+    try {
+      imageInfo = await fetchRandomAnimeImage(fetch, signal);
+      if (imageInfo?.bytes?.length) media = imageInfo.bytes;
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      console.log("MENU-ANIME-IMAGE-ERROR:" + e.message);
     }
   }
+  if (!media) {
+    try {
+      tmpDir = makeTempDir(baseDir);
+      const ppmPath = tmpDir + "/menu.ppm";
+      ensureMediaDir(baseDir);
+      const relPath = "media/submenu-" + tag + ".jpg";
+      const jpgPath = baseDir + "/" + relPath;
+      const cmdCount = sorted.reduce((n, p) => n + (p.commands?.length || 0), 0);
+      const pluginNames = sorted.map((p) => String(p.name || p.commands?.[0] || "").toUpperCase()).filter(Boolean);
+      const cv = drawMenuCanvas({
+        tag, title, caption: "Categoría",
+        description: CATEGORY_DESC[tag] || "Comandos disponibles del bot",
+        commands: cmdCount, plugins: sorted.length,
+        position, total, pluginNames,
+        accent: CATEGORY_ACCENT[tag] || "indigo",
+        botName: config.bot.name
+      });
+      writePpm(ppmPath, cv);
+      await convertToJpg(ppmPath, jpgPath, tmpDir, signal);
+      media = relPath;
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      console.log("MENU-SUBMENU-CANVAS-ERROR:" + e.message);
+    } finally {
+      if (tmpDir) {
+        for (const n of ["menu.ppm", "ff.exit", "ff.err"]) os.remove(tmpDir + "/" + n);
+        os.remove(tmpDir);
+      }
+    }
+  }
+  const subtitle = imageInfo?.source ? "Imagen aleatoria · " + imageInfo.source : undefined;
   try {
     await m.buttons({
       ...(media ? { media } : {}),
+      ...(subtitle ? { subtitle } : {}),
       title: "Menú " + title,
       footer,
       body,
@@ -855,7 +871,7 @@ async function sendCategory(m, registry, prefix, tag, config, categories, signal
     });
   } catch (e) {
     console.log("MENU-CATEGORY-BUTTONS-ERROR:" + e.message);
-    await m.buttons({ title: "Menú " + title, footer, body, buttons }).catch(() => m.reply(body));
+    await m.buttons({ ...(subtitle ? { subtitle } : {}), title: "Menú " + title, footer, body, buttons }).catch(() => m.reply(body));
   }
 }
 export default {
@@ -866,14 +882,14 @@ export default {
   light: true,
   description: "Lista de todos los comandos",
   usage: "menu [categoría]",
-  async run({ m, registry, argv, usedPrefix, uptimeMs, memory, config, signal }) {
+  async run({ m, registry, argv, usedPrefix, uptimeMs, memory, config, signal, fetch }) {
     const prefix = usedPrefix || "#";
     const view = makeRegistryView(registry);
     const categories = sortCategories(view.visibleCategories());
     const tag = argv[0];
     if (tag) {
       const resolved = resolveTag(tag, categories) || normalize(tag);
-      return sendCategory(m, view, prefix, resolved, config, categories, signal);
+      return sendCategory(m, view, prefix, resolved, config, categories, signal, fetch);
     }
     const visible = categories.reduce((n, c) => n + view.byCategory(c).length, 0);
     const heapMb = (memory().memoryUsedSize / 1048576).toFixed(1);

@@ -1,3 +1,4 @@
+import { fetchRandomAnimeImage } from "../lib/anime-img.js";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
 const A_BASE = "https://animeav1.com";
 const JK_BASE = "https://jkanime.net";
@@ -259,19 +260,55 @@ async function cmdJkEp(ctx, input) {
   await m.reply(lines.join("\n"));
 }
 
+async function cmdAnimeImage(ctx) {
+  const { m, fetch, signal, usedPrefix, config } = ctx;
+  const prefix = usedPrefix || "#";
+  const img = await fetchRandomAnimeImage(fetch, signal);
+  const caption = [
+    "*🌸 Imagen aleatoria de anime*",
+    img.artist ? "_Artista:_ " + img.artist : "",
+    img.source ? "_Fuente:_ " + img.source : "",
+    "",
+    "Toca *⏭️ Siguiente* para ver otra."
+  ].filter((x) => x !== "").join("\n");
+  const buttons = [
+    { type: "quick_reply", display_text: "⏭️ Siguiente", id: prefix + "animefoto" },
+    { type: "quick_reply", display_text: "📋 Menú anime", id: prefix + "menu anime" }
+  ];
+  try {
+    await m.buttons({
+      media: img.bytes,
+      title: "Anime aleatorio",
+      subtitle: img.source ? "Imagen de " + img.source : "",
+      footer: config?.bot?.name || "Jane Doe Assistant",
+      body: caption,
+      buttons
+    });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    await m.reply({
+      type: "image",
+      media: img.bytes,
+      mimetype: img.mime || "image/png",
+      caption: caption + "\n\n_Otra:_ `" + prefix + "animefoto`"
+    });
+  }
+}
+
 export default {
   name: "anime",
-  commands: ["anime", "animeinfo", "animeeps", "animeep", "animelatest", "jkanime", "jkep"],
-  aliases: ["animesearch", "animever", "animeepisodios", "animelatino", "jks", "jke"],
+  commands: ["anime", "animeinfo", "animeeps", "animeep", "animelatest", "jkanime", "jkep", "waifu", "animefoto"],
+  aliases: ["animesearch", "animever", "animeepisodios", "animelatino", "jks", "jke", "imganime", "randomanime", "randomwaifu"],
   category: "anime",
-  description: "Búsqueda, información, episodios y descargas de anime (AnimeAV1 y JKAnime)",
-  usage: "anime <nombre> | animeinfo <slug> | animeeps <slug> [pág] | animeep <slug> <ep> | animelatest | jkanime <nombre> | jkep <slug> <ep>",
+  description: "Búsqueda, información, episodios, descargas e imágenes aleatorias de anime (AnimeAV1 y JKAnime)",
+  usage: "anime <nombre> | animeinfo <slug> | animeeps <slug> [pág] | animeep <slug> <ep> | animelatest | jkanime <nombre> | jkep <slug> <ep> | waifu | animefoto",
   cooldownMs: 2500,
   timeoutMs: 90000,
   async run(ctx) {
     const cmd = String(ctx.m.command || "").toLowerCase();
     const input = String(ctx.args ?? (Array.isArray(ctx.argv) ? ctx.argv.join(" ") : "")).trim();
     try {
+      if (["waifu", "animefoto", "imganime", "randomanime", "randomwaifu"].includes(cmd)) return await cmdAnimeImage(ctx);
       if (cmd === "anime" || cmd === "animesearch" || cmd === "buscanime") return await cmdAnimeSearch(ctx, input);
       if (cmd === "animeinfo" || cmd === "animever") return await cmdAnimeInfo(ctx, input);
       if (cmd === "animeeps" || cmd === "animeepisodios") return await cmdAnimeEps(ctx, input);
