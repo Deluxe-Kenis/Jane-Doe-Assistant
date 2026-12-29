@@ -334,7 +334,8 @@ Los componentes de terceros conservan sus propias licencias: MBJS/libmochiberry 
 
 - **General:** `#menu`, `#help`, `#allmenu`, `#upload`, `#subir`
 - **Información:** `#ping`, `#speed`, `#goalcmd`, `#owner`, `#creator`
-- **Grupo:** `#welcome`, `#goodbye`, `#antilink`, `#kick`, `#promote`, `#demote`, `#add`, `#groupinfo`, `#ginfo`
+- **Grupo:** `#welcome` / `#bienvenida`, `#goodbye` / `#despedida`, `#setwelcome`, `#setgoodbye`, `#saludar`, `#antilink`, `#tagall` / `#todos`, `#tagadmins`, `#linkgrupo` / `#link`, `#reglas`, `#kick`, `#promote`, `#demote`, `#add`, `#groupinfo`, `#ginfo`
+- **Juegos:** `#ppt`, `#adivina`, `#ahorcado`, `#trivia`, `#verdad`, `#reto`, `#8ball`, `#ship`, `#sorteo`
 - **Descargas:** `#ttdl`, `#tiktok`, `#tt`, `#yta`, `#ytmp3`, `#ytv`, `#ytmp4`, `#play`, `#ytplay`, `#ytsearch`, `#wall` / `#wallpaper` (fondos 1080p)
 - **Herramientas:** `#google` / `#buscar`, `#wiki`, `#imdb`, `#letra`, `#anime`, `#libros`, `#noticias`, `#significado`, `#ssweb` / `#ss`, `#translate` / `#tr`, `#qr`, `#shorturl` / `#short`, `#tempmail`, `#inbox`, `#clima`, `#ip`, `#calc`, `#password`, `#coin`, `#dado`, `#github`, `#crypto`, `#cambio`, `#dolar`, `#meme`, `#cat` / `#gato`, `#dog` / `#perro`, `#imgsearch` / `#imagenes`, `#ai` / `#ia`, `#code`, `#resumir`, `#img` / `#imagen`
 - **Stickers:** `#s`, `#sticker`

@@ -12,3 +12,7 @@ plugins.bak/
 .update.err
 media/submenu-*.jpg
 media/ping-*.jpg
+welcome.json
+antilink.json
+group-rules.json
+mode.json

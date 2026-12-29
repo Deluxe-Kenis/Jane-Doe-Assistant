@@ -12,9 +12,10 @@ const LABELS = {
   group: "Grupo",
   download: "Descargas",
   tools: "Herramientas",
+  fun: "Juegos",
   maker: "Stickers"
 };
-const ORDER = ["general", "info", "owner", "group", "download", "tools", "maker"];
+const ORDER = ["general", "info", "owner", "group", "download", "tools", "fun", "maker"];
 const ALIASES = {
   general: ["general", "generales", "principal", "inicio"],
   info: ["info", "informacion", "información", "datos"],
@@ -22,6 +23,7 @@ const ALIASES = {
   group: ["group", "grupo", "grupos", "gc"],
   download: ["download", "downloads", "descarga", "descargas", "bajar"],
   tools: ["tools", "tool", "herramientas", "utilidades", "busqueda", "búsqueda", "ia", "ai"],
+  fun: ["fun", "juegos", "juego", "games", "game", "diversion", "diversión"],
   maker: ["maker", "sticker", "stickers", "pegatinas"]
 };
 const normalize = (s) => String(s || "")
@@ -62,11 +64,12 @@ const CATEGORY_DESC = {
   group: "Administracion y moderacion de grupos",
   download: "Descargas de TikTok, YouTube y musica",
   tools: "Busqueda, herramientas e inteligencia artificial",
+  fun: "Juegos y diversion para el grupo",
   maker: "Crea stickers a partir de imagenes y videos"
 };
 const CATEGORY_ACCENT = {
   general: "indigo", info: "cyan", owner: "amber",
-  group: "green", download: "violet", tools: "cyan", maker: "pink"
+  group: "green", download: "violet", tools: "cyan", fun: "amber", maker: "pink"
 };
 
 // ---------- Fuente bitmap 5x7 ----------
@@ -608,7 +611,7 @@ function drawMenuCanvas(data) {
 
   // Tarjeta principal
   glassPanel(cv, glassBg, 40, 88, 880, 242, 30, { alpha: 0.44 });
-  const iconMap = { general: iconSpark, info: iconGlobe, owner: iconBolt, group: iconBars, download: iconSpark, tools: iconGlobe, maker: iconChip };
+  const iconMap = { general: iconSpark, info: iconGlobe, owner: iconBolt, group: iconBars, download: iconSpark, tools: iconGlobe, fun: iconSpark, maker: iconChip };
   (iconMap[data.tag] || iconSpark)(cv, 70, 121, 7, accent);
   const hdrEnd = drawVectorText(cv, "MENÚ DE", 90, 106, 21, C.ink);
   cv.text(data.caption.toUpperCase(), hdrEnd + 14, 116, 2, C.dim);

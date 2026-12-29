@@ -705,7 +705,7 @@ export default {
     const seen = new Set();
     let totalCommands = 0;
     let pluginsCount = 0;
-    const LABELS = { general: "General", info: "Información", owner: "Dueño", group: "Grupo", download: "Descargas", tools: "Herramientas", maker: "Stickers" };
+    const LABELS = { general: "General", info: "Información", owner: "Dueño", group: "Grupo", download: "Descargas", tools: "Herramientas", fun: "Juegos", maker: "Stickers" };
     for (const cat of categoriesAll) {
       const plist = registry.byCategory(cat) || [];
       let count = 0;
