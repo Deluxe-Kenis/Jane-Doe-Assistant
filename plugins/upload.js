@@ -331,18 +331,15 @@ export default {
       // Texto primero: si el host se cuelga generando el thumbnail
       // de la imagen, el link ya llegó igual.
       await m.reply(body);
+      let banner = null;
       try {
-        const banner = await getBannerPath(baseDir, signal);
-        await m.reply({
-          type: "image",
-          media: banner,
-          mimetype: "image/png"
-        });
+        banner = await getBannerPath(baseDir, signal);
       } catch (e) {
         console.log("UPLOAD-BANNER-ERROR:" + e.message);
       }
       try {
         await m.buttons({
+          ...(banner ? { media: banner } : {}),
           title: "Kadokun Cloud · Link listo",
           footer: result.url,
           body: "Toca para copiar o abrir el enlace:",
