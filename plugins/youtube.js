@@ -1238,7 +1238,7 @@ export default {
   timeoutMs: 240000,
   async run({ m, args, fetch, signal, config, usedPrefix }) {
     const command = String(m.command || "").toLowerCase();
-    const input = String(args || "").trim();
+    let input = String(args || "").trim();
     const timing = {};
     const tStart = Date.now();
     const logTiming = (stage) => console.log("YT-TIMING:" + stage + " " + Object.entries(timing).map(([k, v]) => k + "=" + v).join(" ") + " total=" + (Date.now() - tStart));
