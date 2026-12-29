@@ -701,12 +701,13 @@ export default {
   timeoutMs: 180000,
   async run({ m, argv, registry, config, signal }) {
     const goal = 1000;
-    const VNAMES = { search: "tools", tools: "tools", images: "tools", ai: "ai", games: "fun" };
+    const VNAMES = { search: "tools", tools: "tools", images: "tools", ai: "ai", games: "fun", logos: "logos" };
     const vgroup = (p) => {
       const nm = String(p?.name || "").toLowerCase();
       if (VNAMES[nm]) return VNAMES[nm];
       const cmds = (p?.commands || []).map((x) => String(x).toLowerCase());
       const has = (...xs) => xs.some((x) => cmds.includes(x));
+      if (has("logos", "matrix", "chrome", "comic", "crystal")) return "logos";
       if (has("goalcmd", "imdb", "libros", "noticias")) return "info";
       if (has("google", "ssweb", "imgsearch", "meme", "tempmail", "weather")) return "tools";
       if (has("ai", "img", "resumir", "explica", "poema", "code")) return "ai";
@@ -730,7 +731,7 @@ export default {
     const seen = new Set();
     let totalCommands = 0;
     let pluginsCount = 0;
-    const LABELS = { general: "General", info: "Información", owner: "Dueño", group: "Grupo", download: "Descargas", tools: "Herramientas", ai: "IA", fun: "Juegos", maker: "Stickers" };
+    const LABELS = { general: "General", info: "Información", owner: "Dueño", group: "Grupo", download: "Descargas", tools: "Herramientas", ai: "IA", logos: "Logos", fun: "Juegos", maker: "Stickers" };
     for (const cat of categoriesAll) {
       const plist = map.get(cat) || [];
       let count = 0;

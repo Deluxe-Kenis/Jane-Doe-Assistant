@@ -335,6 +335,7 @@ Los componentes de terceros conservan sus propias licencias: MBJS/libmochiberry 
 - **General:** `#menu`, `#help`, `#allmenu`, `#upload`, `#subir`
 - **Información:** `#ping`, `#speed`, `#goalcmd`, `#owner`, `#creator`
 - **Grupo:** `#welcome` / `#bienvenida`, `#goodbye` / `#despedida`, `#setwelcome`, `#setgoodbye`, `#saludar`, `#testwelcome` / `#testbienvenida`, `#testgoodbye` / `#testdespedida`, `#antilink`, `#tagall` / `#todos`, `#tagadmins`, `#linkgrupo` / `#link`, `#reglas`, `#kick`, `#promote`, `#demote`, `#add`, `#groupinfo`, `#ginfo`
+- **Logos:** `#logos` (lista), `#matrix`, `#candy`, `#crystal`, `#chrome`, `#neon`, `#blue3d`, `#marble`, `#pearl`, `#glass`, `#reflect`, `#thunder`, `#pokemon`, `#naruto`, `#metal`, `#shadow` (TextPro), `#comic`, `#dball`, `#silver`, `#eneon`, `#glitch`, `#pavement` (Ephoto360)
 - **Juegos:** `#ppt`, `#adivina`, `#ahorcado`, `#trivia`, `#verdad`, `#reto`, `#8ball`, `#ship`, `#sorteo`
 - **Descargas:** `#ttdl`, `#tiktok`, `#tt`, `#yta`, `#ytmp3`, `#ytv`, `#ytmp4`, `#play`, `#ytplay`, `#ytsearch`, `#wall` / `#wallpaper` (fondos 1080p)
 - **Herramientas:** `#google` / `#buscar`, `#wiki`, `#imdb`, `#letra`, `#anime`, `#libros`, `#noticias`, `#significado`, `#ssweb` / `#ss`, `#translate` / `#tr`, `#qr`, `#shorturl` / `#short`, `#tempmail`, `#inbox`, `#clima`, `#ip`, `#calc`, `#password`, `#coin`, `#dado`, `#github`, `#crypto`, `#cambio`, `#dolar`, `#meme`, `#cat` / `#gato`, `#dog` / `#perro`, `#imgsearch` / `#imagenes`
