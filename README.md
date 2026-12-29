@@ -306,6 +306,8 @@ Para volver a la versión anterior, solo coloca de nuevo el binario viejo. Es bu
 
 **Los stickers de video solo envían una miniatura** — Los stickers animados de video necesitan el programa `ffmpeg-takashi` y `img2webp`/`cwebp`/`gif2webp`/`dwebp`/`cjpeg`/`djpeg`. Sin ellos, los stickers de imagen y GIF siguen funcionando; solo el video cae a la miniatura. Es normal.
 
+**`THUMB-FAIL:exit=8` en el log y las imágenes del menú/banner no se ven** — Es un fallo del comando `ffmpeg` interno del binario (filtro `scale=min(64,iw)` con la coma sin escapar). El proyecto incluye `bin/ffmpeg`, un envoltorio que corrige el argumento; `index.js` lo pone primero en el `PATH` del bot automáticamente. Asegúrate de desplegar la carpeta `bin/` junto con `index.js` y de que `bin/ffmpeg` tenga permiso de ejecución (`chmod +x bin/ffmpeg`).
+
 **Fallan las descargas de TikTok/YouTube** — Usan acceso no oficial y pueden dejar de funcionar si esos sitios cambian algo. Inténtalo más tarde y con otro enlace. Algunos videos (privados, con restricción de edad, en vivo o muy largos) no se pueden descargar.
 
 **El bot fue desvinculado** — Si WhatsApp quita el dispositivo, detén el bot, borra `takashi-state.sqlite`, inícialo y vuelve a vincular (paso 5). Borrar ese archivo significa un acceso nuevo: hazlo solo cuando realmente necesites volver a vincular.
