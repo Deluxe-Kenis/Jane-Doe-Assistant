@@ -138,9 +138,11 @@ export async function loadPlugins(baseDir, config, log = console.log, instanceTa
   return plugins;
 }
 
-export function createRegistry(plugins) {
+export function createRegistry(plugins, { restrictOwner = false } = {}) {
+  const allowed = (p) => !restrictOwner || !(p.owner || p.category === "owner");
   const byCommand = new Map();
   for (const p of plugins) {
+    if (!allowed(p)) continue;
     for (const name of [...p.commands, ...p.aliases]) {
       const key = String(name).toLowerCase();
       if (!byCommand.has(key)) byCommand.set(key, p);
@@ -148,7 +150,7 @@ export function createRegistry(plugins) {
   }
   const cats = new Set();
   for (const p of plugins) {
-    if (p.commands.length && !p.hidden) cats.add(p.category || "general");
+    if (allowed(p) && p.commands.length && !p.hidden) cats.add(p.category || "general");
   }
   const sortedCats = [...cats].sort((a, b) => {
     const ia = CATEGORY_ORDER.indexOf(a);
@@ -159,9 +161,10 @@ export function createRegistry(plugins) {
   return {
     plugins,
     find: (tag) => byCommand.get(String(tag || "").toLowerCase()) || null,
-    byCategory: (tag) => plugins.filter((p) => (p.category || "general") === tag && !p.hidden && p.commands.length > 0),
+    byCategory: (tag) => plugins.filter((p) => allowed(p) && (p.category || "general") === tag && !p.hidden && p.commands.length > 0),
     visibleCategories: () => sortedCats.slice(),
-    commands: byCommand
+    commands: byCommand,
+    restrictOwner
   };
 }
 
@@ -342,7 +345,7 @@ function convertContextInfo(ci) {
 }
 
 // ---------- Host ----------
-export function createHost({ config, baseDir, plugins, registry, downloadContent, log = console.log, instance = null, modeFile = null, subbots = null }) {
+export function createHost({ config, baseDir, plugins, registry, downloadContent, log = console.log, instance = null, modeFile = null, subbots = null, downloadGate = null }) {
   const mbFetch = createMbjsFetch({});
   const authDir = path.join(baseDir, config.authDir || "baileys-auth");
 
@@ -355,6 +358,19 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
   let subbotsApi = subbots;
   let instanceInfo = instance;
   let lastOwnerChat = "";
+  let pluginsStarted = false;
+
+  const isSubbot = Boolean(instanceInfo && instanceInfo.isMain === false);
+  const allowOwnerOnSubbot = Boolean(config?.subbots?.allowOwnerCommands);
+  const ownerBlockedOnSubbot = isSubbot && !allowOwnerOnSubbot;
+  const downloadPolicy = String(config?.subbots?.downloadPolicy || "limited").toLowerCase();
+  const downloadCfg = config?.subbots?.downloads || {};
+  const downloadCooldownMs = Math.max(0, Number(downloadCfg.cooldownMs ?? 15000) || 0);
+  const downloadDailyLimit = Math.max(0, Number(downloadCfg.dailyLimit ?? 25) || 0);
+  const downloadGateObj = downloadGate || { active: 0, max: Math.max(1, Number(downloadCfg.maxConcurrent) || 1) };
+  if (downloadGate && downloadCfg.maxConcurrent) {
+    downloadGateObj.max = Math.max(1, Number(downloadCfg.maxConcurrent) || 1);
+  }
 
   const metaCache = new Map(); // chat -> { meta, at }
   const lidToPnCache = new Map(); // lid user -> pn jid
@@ -802,6 +818,109 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
     }, {});
   }
 
+  function getOwnerChat() {
+    return lastOwnerChat || (config.ownerJids && config.ownerJids[0]) || "";
+  }
+
+  function makeOwnerMessenger() {
+    return {
+      chat: getOwnerChat(),
+      send: (content) => sendContent(getOwnerChat(), content),
+      reply: (content) => sendContent(getOwnerChat(), content),
+      buttons: (opts) => sendButtons(getOwnerChat(), opts),
+      text: (text) => sendContent(getOwnerChat(), { type: "text", text })
+    };
+  }
+
+  function downloadStatePath() {
+    return path.join(path.dirname(modePath), "downloads.json");
+  }
+
+  function checkDownloadPolicy() {
+    if (!isSubbot) return { ok: true };
+    if (["allow", "all", "off", "none"].includes(downloadPolicy)) return { ok: true };
+    if (["block", "deny", "disabled", "denegado"].includes(downloadPolicy)) {
+      return { ok: false, message: "🔒 Los comandos de descarga están deshabilitados en los subbots." };
+    }
+    // Política "limited": límites por subbot + cupo compartido entre subbots.
+    const now = Date.now();
+    const day = new Date(now).toISOString().slice(0, 10);
+    const stateFile = downloadStatePath();
+    let st = { day, count: 0, lastAt: 0 };
+    try {
+      const raw = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+      if (raw && typeof raw === "object") {
+        st = { day: String(raw.day || ""), count: Math.max(0, Number(raw.count) || 0), lastAt: Number(raw.lastAt) || 0 };
+      }
+    } catch {}
+    if (st.day !== day) {
+      st = { day, count: 0, lastAt: 0 };
+    }
+    if (downloadCooldownMs > 0 && st.lastAt && now - st.lastAt < downloadCooldownMs) {
+      const wait = Math.max(1, Math.ceil((downloadCooldownMs - (now - st.lastAt)) / 1000));
+      return { ok: false, message: "⏳ Esperá *" + wait + " s* antes de otra descarga en este subbot." };
+    }
+    if (downloadDailyLimit > 0 && st.count >= downloadDailyLimit) {
+      return { ok: false, message: "📉 Límite diario de descargas alcanzado en este subbot (" + downloadDailyLimit + " por día). Se reinicia mañana." };
+    }
+    const gate = downloadGateObj || {};
+    const maxConcurrent = Math.max(1, Number(gate.max) || 1);
+    if ((gate.active || 0) >= maxConcurrent) {
+      return { ok: false, message: "⏳ Ya hay una descarga en curso en los subbots (" + (gate.active || 0) + "/" + maxConcurrent + "). Probá de nuevo en unos segundos." };
+    }
+    gate.active = (gate.active || 0) + 1;
+    st.count += 1;
+    st.lastAt = now;
+    try {
+      fs.mkdirSync(path.dirname(stateFile), { recursive: true, mode: 0o700 });
+      const tmp = stateFile + ".tmp";
+      fs.writeFileSync(tmp, JSON.stringify(st) + "\n", { mode: 0o600 });
+      fs.renameSync(tmp, stateFile);
+    } catch (e) {
+      log("DOWNLOAD-STATE-ERROR:" + (e?.message || e));
+    }
+    let released = false;
+    return {
+      ok: true,
+      release: () => {
+        if (released) return;
+        released = true;
+        gate.active = Math.max(0, (gate.active || 0) - 1);
+      }
+    };
+  }
+
+  async function startPlugins() {
+    if (pluginsStarted) return;
+    pluginsStarted = true;
+    if (isSubbot) return; // los "onStart" (auto-update, etc.) corren solo en el bot principal
+    const startCtx = {
+      config,
+      client: clientApi,
+      registry,
+      mode: modeApi,
+      subbots: subbotsApi,
+      instance: instanceInfo || { id: "main", isMain: true, label: config.bot?.name || "Principal", phone: digitsOf(config.bot?.number || "") },
+      fetch: mbFetch,
+      owner: makeOwnerMessenger(),
+      getOwnerChat,
+      uptimeMs: () => Date.now() - startedAt,
+      memory: () => ({ memoryUsedSize: process.memoryUsage().heapUsed, objCount: activeRuns }),
+      processStats: () => ({
+        rssKb: Math.round(process.memoryUsage().rss / 1024),
+        cpuMs: Math.round((process.cpuUsage().user + process.cpuUsage().system) / 1000)
+      })
+    };
+    for (const plugin of plugins) {
+      if (typeof plugin.onStart !== "function") continue;
+      try {
+        await plugin.onStart(startCtx);
+      } catch (e) {
+        log("PLUGIN-START-ERROR:" + plugin.name + " " + (e?.stack || e?.message || e));
+      }
+    }
+  }
+
   async function downloadMedia(protoObj, opts = {}, rawMsg, signal) {
     if (!sock) throw new Error("WhatsApp no está conectado");
     if (typeof downloadContent !== "function") throw new Error("descarga de medios no disponible");
@@ -1022,6 +1141,7 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
       client: clientApi,
       mode: modeApi,
       subbots: subbotsApi,
+      owner: makeOwnerMessenger(),
       instance: instanceInfo || { id: "main", isMain: true, label: config.bot?.name || "Principal", phone: digitsOf(config.bot?.number || "") },
       fetch: mbFetch,
       downloadMedia: (protoObj, opts = {}) => downloadMedia(protoObj, opts, raw, ctx.signal),
@@ -1111,6 +1231,7 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
     // Hooks "before" (antilink, shell $, etc.)
     for (const plugin of plugins) {
       if (typeof plugin.before !== "function") continue;
+      if (ownerBlockedOnSubbot && (plugin.owner || plugin.category === "owner")) continue;
       if (!beforeFilterPass(plugin.beforeFilter, baseCtx)) continue;
       try {
         const handled = await plugin.before(baseCtx);
@@ -1141,7 +1262,16 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
     const argv = args ? args.split(/\s+/).filter(Boolean) : [];
     if (!cmd) return;
     const plugin = registry.find(cmd);
-    if (!plugin || typeof plugin.run !== "function") return;
+    if (!plugin) {
+      if (ownerBlockedOnSubbot) {
+        const blocked = plugins.find((p) => (p.owner || p.category === "owner") && [...p.commands, ...p.aliases].includes(cmd));
+        if (blocked) {
+          await baseCtx.m.reply("🔒 Los comandos de dueño están deshabilitados en los subbots. Usalos desde el bot principal.").catch(() => {});
+        }
+      }
+      return;
+    }
+    if (typeof plugin.run !== "function") return;
 
     // Mode checks (el dueño siempre puede usar el bot y cambiar el modo).
     if (!owner) {
@@ -1171,6 +1301,17 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
       if (cooldownMap.size > 800) {
         for (const [k, v] of cooldownMap) if (now - v > 600000) cooldownMap.delete(k);
       }
+    }
+
+    // Filtro de descargas para subbots (seguridad y carga del servidor).
+    let releaseDownloadSlot = null;
+    if (isSubbot && plugin.category === "download") {
+      const dl = checkDownloadPolicy();
+      if (!dl.ok) {
+        await baseCtx.m.reply(dl.message).catch(() => {});
+        return;
+      }
+      releaseDownloadSlot = dl.release || null;
     }
 
     const runCtx = buildCtx(state, {
@@ -1207,9 +1348,15 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
       } finally {
         clearTimeout(timer);
         activeRuns = Math.max(0, activeRuns - 1);
+        try { releaseDownloadSlot?.(); } catch {}
       }
     };
-    enqueue(chat, task, Boolean(plugin.light));
+    try {
+      enqueue(chat, task, Boolean(plugin.light));
+    } catch (e) {
+      try { releaseDownloadSlot?.(); } catch {}
+      throw e;
+    }
   }
 
   async function handleGroupEvent(ev) {
@@ -1262,6 +1409,7 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
       registry,
       mode: modeApi,
       subbots: subbotsApi,
+      owner: makeOwnerMessenger(),
       instance: instanceInfo || { id: "main", isMain: true, label: config.bot?.name || "Principal", phone: digitsOf(config.bot?.number || "") },
       event,
       isGroup: true,
@@ -1302,7 +1450,8 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
     setSubbots: (api) => { subbotsApi = api; },
     setInstance: (info) => { instanceInfo = info; },
     getInstance: () => instanceInfo,
-    getOwnerChat: () => lastOwnerChat || (config.ownerJids && config.ownerJids[0]) || ""
+    getOwnerChat,
+    startPlugins
   };
 }
 
@@ -1351,6 +1500,10 @@ export async function main() {
   let reconnecting = false;
   let currentSock = null;
   let manager = null;
+  const subbotDownloadGate = {
+    active: 0,
+    max: Math.max(1, Number(config.subbots?.downloads?.maxConcurrent) || 1)
+  };
 
   function makeLogger() {
     if (!pino) return undefined;
@@ -1372,7 +1525,8 @@ export async function main() {
       if (/^PLUGIN-(ERROR|WARN)/.test(m)) console.log("SUBBOT-LOAD[" + id + "]:" + m);
     };
     const subPlugins = await loadPlugins(baseDir, config, subLog, "sub-" + id);
-    const subRegistry = createRegistry(subPlugins);
+    const allowOwner = Boolean(config.subbots?.allowOwnerCommands);
+    const subRegistry = createRegistry(subPlugins, { restrictOwner: !allowOwner });
     const subHost = createHost({
       config,
       baseDir,
@@ -1382,7 +1536,8 @@ export async function main() {
       log: (m) => console.log("SUBBOT[" + id + "]:" + m),
       instance: { id, isMain: false, label, phone: id },
       modeFile: meta.modeFile || path.join(baseDir, (config.subbots?.dir) || "subbots", id, "mode.json"),
-      subbots: manager?.api || null
+      subbots: manager?.api || null,
+      downloadGate: subbotDownloadGate
     });
     return { host: subHost, plugins: subPlugins, registry: subRegistry };
   }
@@ -1485,6 +1640,7 @@ export async function main() {
             status: "open", reason: "connected", code: null,
             isLogout: false, isNewLogin: false, engine: "baileys"
           }));
+          host.startPlugins?.().catch((e) => console.log("PLUGIN-START-ERROR:" + (e?.message || e)));
         } else if (connection === "close") {
           const statusCode = lastDisconnect?.error?.output?.statusCode ?? lastDisconnect?.error?.statusCode;
           const errMsg = lastDisconnect?.error?.message || "";

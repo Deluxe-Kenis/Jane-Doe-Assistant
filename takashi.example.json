@@ -25,11 +25,23 @@
     "autoRead": true,
     "history": true
   },
+  "update": {
+    "repo": "Deluxe-Kenis/Jane-Doe-Assistant",
+    "checkIntervalMs": 900000,
+    "firstCheckMs": 45000
+  },
   "subbots": {
     "max": 10,
     "maxReconnectAttempts": 12,
     "baseBackoffMs": 2000,
     "maxBackoffMs": 60000,
-    "longDisconnectMs": 1800000
+    "longDisconnectMs": 1800000,
+    "allowOwnerCommands": false,
+    "downloadPolicy": "limited",
+    "downloads": {
+      "maxConcurrent": 1,
+      "cooldownMs": 15000,
+      "dailyLimit": 25
+    }
   }
 }

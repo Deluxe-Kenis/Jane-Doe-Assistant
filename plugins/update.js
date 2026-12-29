@@ -1,13 +1,45 @@
 import * as os from "mbjs:os";
 import * as std from "mbjs:std";
+import { execFileSync } from "node:child_process";
 
 const DEFAULT_REPO = "Deluxe-Kenis/Jane-Doe-Assistant";
 const BRANCH = "main";
 const API = "https://api.github.com";
 const RAW = "https://raw.githubusercontent.com";
+let autoTimer = null;
+let autoStarted = false;
+let autoRunning = false;
 
 function baseDirOf(config) {
   return config?.baseDir || os.getenv?.("TAKASHI_BASE_DIR") || ".";
+}
+function gitHeadSha(baseDir) {
+  try {
+    const out = execFileSync("git", ["-C", baseDir, "rev-parse", "HEAD"], {
+      encoding: "utf8",
+      timeout: 3000,
+      stdio: ["ignore", "pipe", "ignore"]
+    }).trim();
+    return /^[0-9a-f]{40}$/.test(out) ? out : "";
+  } catch {
+    return "";
+  }
+}
+function resolvedInstalledSha(baseDir, state) {
+  const stateSha = state.installedSha || "";
+  const head = gitHeadSha(baseDir);
+  if (stateSha && head && stateSha !== head) {
+    try {
+      // Si el commit del estado es ancestro del HEAD actual, hubo un git pull
+      // manual más nuevo: usamos HEAD. Si no, #update instaló algo más nuevo.
+      execFileSync("git", ["-C", baseDir, "merge-base", "--is-ancestor", stateSha, head], {
+        timeout: 3000,
+        stdio: "ignore"
+      });
+      return head;
+    } catch {}
+  }
+  return stateSha || head || "";
 }
 function statePath(baseDir) {
   return (baseDir || ".") + "/update-state.json";
@@ -93,11 +125,12 @@ async function latestCommit(fetch, signal, repo) {
 function detailCard(info, state, config, status) {
   const installed = state.installedSha ? shortSha(state.installedSha) : "desconocida";
   const same = state.installedSha === info.sha;
-  const headline = status === "newer" ? "🆕 Apareció una versión más nueva"
-    : status === "force" ? "🔄 Verificación forzada"
-      : same ? "✅ Ya tienes la última versión"
-        : state.skippedSha === info.sha ? "⏭️ Esta versión fue omitida"
-          : "🆕 Hay una actualización disponible";
+  const headline = status === "auto" ? "🔔 Nueva actualización detectada en GitHub"
+    : status === "newer" ? "🆕 Apareció una versión más nueva"
+      : status === "force" ? "🔄 Verificación forzada"
+        : same ? "✅ Ya tienes la última versión"
+          : state.skippedSha === info.sha ? "⏭️ Esta versión fue omitida"
+            : "🆕 Hay una actualización disponible";
   const lines = [
     "*⌜ " + config.bot.name + " · Actualización ⌟*",
     "",
@@ -265,14 +298,74 @@ async function applyUpdate(ctx, info, repo, prefix) {
   }
 }
 
+async function autoCheck(ctx) {
+  if (autoRunning || !ctx?.fetch || !ctx?.config) return;
+  autoRunning = true;
+  try {
+    const baseDir = baseDirOf(ctx.config);
+    const repo = repoOf(ctx.config);
+    const state = loadState(baseDir);
+    const installed = resolvedInstalledSha(baseDir, state);
+    const info = await latestCommit(ctx.fetch, undefined, repo);
+    state.lastCheckAt = Date.now();
+    if (!installed) {
+      // Primera ejecución sin historial: registrar la versión actual sin avisar.
+      state.installedSha = info.sha;
+      state.installedAt = Date.now();
+      saveState(baseDir, state);
+      console.log("UPDATE-AUTO-INIT:" + shortSha(info.sha));
+      return;
+    }
+    if (!state.installedSha) state.installedSha = installed;
+    if (info.sha === installed || state.skippedSha === info.sha || state.lastNotifiedSha === info.sha) {
+      saveState(baseDir, state);
+      return;
+    }
+    if (!ctx.owner) {
+      saveState(baseDir, state);
+      return;
+    }
+    const prefix = (Array.isArray(ctx.config?.prefix) && ctx.config.prefix[0]) || "#";
+    const messenger = {
+      buttons: (opts) => ctx.owner.buttons(opts),
+      reply: (content) => ctx.owner.send(content),
+      send: (content) => ctx.owner.send(content)
+    };
+    await sendCard(messenger, info, state, ctx.config, prefix, "auto");
+    state.lastNotifiedSha = info.sha;
+    state.lastCheckAt = Date.now();
+    saveState(baseDir, state);
+    console.log("UPDATE-AUTO-NOTIFIED:" + shortSha(info.sha));
+  } finally {
+    autoRunning = false;
+  }
+}
+
 export default {
   name: "update",
   commands: ["update", "actualizar"],
   aliases: ["updater"],
   category: "owner",
   owner: true,
-  description: "Busca e instala actualizaciones del bot con confirmación (dueño)",
+  description: "Busca e instala actualizaciones del bot con confirmación y aviso automático al dueño",
   usage: "update | update check | update confirm <sha> | update skip <sha> | update estado",
+  async onStart(ctx) {
+    if (ctx?.instance && ctx.instance.isMain === false) return;
+    if (autoStarted) return;
+    autoStarted = true;
+    const cfg = ctx?.config?.update || {};
+    const interval = Math.max(60000, Number(cfg.checkIntervalMs) || 900000);
+    const firstDelay = Math.max(50, Number(cfg.firstCheckMs ?? 45000));
+    const safeRun = () => {
+      autoCheck(ctx).catch((e) => console.log("UPDATE-AUTO-ERROR:" + (e?.message || e)));
+    };
+    const first = setTimeout(safeRun, firstDelay);
+    first.unref?.();
+    autoTimer = setInterval(safeRun, interval);
+    autoTimer.unref?.();
+    console.log("UPDATE-AUTO-START:intervalMs=" + interval + " firstMs=" + firstDelay);
+  },
+  _autoCheck: autoCheck,
   async run(ctx) {
     const { m, argv, fetch, signal, usedPrefix, config } = ctx;
     const prefix = usedPrefix || "#";
@@ -280,6 +373,13 @@ export default {
     const repo = repoOf(config);
     const action = String(argv[0] || "").toLowerCase();
     const state = loadState(baseDir);
+    if (!state.installedSha) {
+      const detected = gitHeadSha(baseDir);
+      if (detected) {
+        state.installedSha = detected;
+        saveState(baseDir, state);
+      }
+    }
 
     if (action === "estado" || action === "status") {
       await m.reply([
@@ -350,6 +450,10 @@ export default {
     if (!force && state.skippedSha === info.sha) {
       await m.reply("⏭️ Ya omitiste la versión `" + shortSha(info.sha) + "`.\nUsa *" + prefix + "update forzar* para volver a ver los detalles.");
       return;
+    }
+    if (info.sha !== state.installedSha) {
+      state.lastNotifiedSha = info.sha;
+      saveState(baseDir, state);
     }
     return sendCard(m, info, state, config, prefix, force ? "force" : "normal");
   }

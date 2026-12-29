@@ -15,6 +15,26 @@ node baileys/server.mjs                # o usa el servicio systemd
 
 El emparejamiento usa código por teléfono (`pairing.mode: "code"` y `pairing.number` en `takashi.json`). La sesión principal se guarda en `baileys-auth/` (no la subas a GitHub).
 
+### Actualizaciones automáticas desde GitHub
+
+El bot consulta periódicamente el repositorio (`Deluxe-Kenis/Jane-Doe-Assistant`, rama `main`) y, si hay un commit nuevo, le envía automáticamente un mensaje al dueño con:
+
+- Commit instalado vs. último commit, fecha, autor y mensaje del cambio.
+- Botones **✅ Actualizar**, **⏭️ Omitir** y **🔄 Verificar**.
+- Al tocar **✅ Actualizar** se descarga e instala la versión nueva y el servicio se reinicia solo.
+
+No repite el aviso del mismo commit; si elegís **Omitir**, no vuelve a avisarte de esa versión (sí de las siguientes). También podés usar `#update`, `#update check` y `#update estado` manualmente.
+
+```json
+"update": {
+  "repo": "Deluxe-Kenis/Jane-Doe-Assistant",
+  "checkIntervalMs": 900000,
+  "firstCheckMs": 45000
+}
+```
+
+`checkIntervalMs` por defecto es 15 minutos (`900000`); `firstCheckMs` es la primera comprobación tras conectar (45 s). Se puede cambiar el repositorio con `update.repo`.
+
 ---
 
 ## Subbots (sesiones adicionales)
@@ -42,6 +62,12 @@ El dueño puede agregar **subbots**: otros números de WhatsApp vinculados al mi
 - Si la sesión es reemplazada por otra instancia (`440`), se detiene para evitar conflictos y se notifica al dueño.
 - Si `creds.json` está dañado, se archiva como `auth.corrupt-*` y se pide vinculación nueva automáticamente.
 - **Desconexión larga:** si un subbot con sesión vinculada permanece desconectado más de `longDisconnectMs` (por defecto **30 minutos**) sin poder reconectarse, se **elimina su sesión automáticamente** (`subbots/<id>/auth/`), se desactiva, se marca como “Sesión eliminada (revincular)” y se avisa al dueño por privado para que lo revincule con `#subbot reparar <id>`. El modo y la configuración del subbot se conservan. Se puede ajustar el tiempo o desactivar con `0`.
+- **Filtro de seguridad:** por defecto los subbots **no pueden usar comandos de dueño** (`#update`, `#subbots`, `#self`, `$`, etc.): se ocultan del menú del subbot y, si se intentan, se bloquean con un aviso. Tampoco se ejecutan sus hooks `before` (como la shell `$`). Se administran únicamente desde el bot principal. Se puede cambiar con `"allowOwnerCommands": true` (no recomendado).
+- **Límites de descarga** en subbots (para aliviar el servidor): por defecto `"downloadPolicy": "limited"`, que aplica:
+  - `maxConcurrent` (1): una sola descarga a la vez entre todos los subbots.
+  - `cooldownMs` (15000): espera mínima entre descargas del mismo subbot.
+  - `dailyLimit` (25): máximo de descargas por día por subbot (se guarda en `subbots/<id>/downloads.json`).
+  - `"downloadPolicy": "block"` bloquea todas las descargas en subbots; `"allow"` las deja sin límites.
 - Límite por defecto: 10 subbots. Configurable en `takashi.json`:
 
 ```json
@@ -50,7 +76,14 @@ El dueño puede agregar **subbots**: otros números de WhatsApp vinculados al mi
   "maxReconnectAttempts": 12,
   "baseBackoffMs": 2000,
   "maxBackoffMs": 60000,
-  "longDisconnectMs": 1800000
+  "longDisconnectMs": 1800000,
+  "allowOwnerCommands": false,
+  "downloadPolicy": "limited",
+  "downloads": {
+    "maxConcurrent": 1,
+    "cooldownMs": 15000,
+    "dailyLimit": 25
+  }
 }
 ```
 
