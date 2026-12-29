@@ -23,7 +23,7 @@ const ALIASES = {
   owner: ["owner", "dueno", "dueño", "propietario", "administrador"],
   group: ["group", "grupo", "grupos", "gc"],
   download: ["download", "downloads", "descarga", "descargas", "bajar"],
-  tools: ["tools", "tool", "herramientas", "utilidades", "busqueda", "búsqueda", "ia", "ai"],
+  tools: ["tools", "tool", "herramientas", "utilidades", "busqueda", "búsqueda"],
   ai: ["ai", "ia", "inteligencia", "inteligencia artificial", "chatgpt"],
   fun: ["fun", "juegos", "juego", "games", "game", "diversion", "diversión"],
   maker: ["maker", "sticker", "stickers", "pegatinas"]
