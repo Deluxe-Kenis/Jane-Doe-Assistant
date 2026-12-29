@@ -339,6 +339,12 @@ export default {
         console.log("UPLOAD-BANNER-ERROR:" + e.message);
       }
       try {
+        const [st] = os.stat(banner);
+        console.log("BANNER-STAT:" + banner + " size=" + (st ? st.size : "null"));
+      } catch (e) {
+        console.log("BANNER-STAT-ERROR:" + banner + " " + e.message);
+      }
+      try {
         await m.buttons({
           ...(banner ? { media: banner } : {}),
           title: "Kadokun Cloud · Link listo",
