@@ -30,6 +30,21 @@
     "checkIntervalMs": 900000,
     "firstCheckMs": 45000
   },
+  "autofeatures": {
+    "defaults": {
+      "autodownload": false,
+      "autosticker": false,
+      "autoia": false
+    },
+    "autoDownloadCooldownMs": 15000,
+    "autoStickerCooldownMs": 4000,
+    "autoIaCooldownMs": 8000,
+    "youtubeMode": "audio"
+  },
+  "warns": {
+    "limit": 3,
+    "action": "kick"
+  },
   "subbots": {
     "max": 10,
     "maxReconnectAttempts": 12,

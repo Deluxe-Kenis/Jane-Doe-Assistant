@@ -35,8 +35,6 @@ No repite el aviso del mismo commit; si elegís **Omitir**, no vuelve a avisarte
 
 `checkIntervalMs` por defecto es 15 minutos (`900000`); `firstCheckMs` es la primera comprobación tras conectar (45 s). Se puede cambiar el repositorio con `update.repo`.
 
-> 🧪 Prueba 2 de aviso automático de actualización: este commit sirve para verificar el aviso con botones, la confirmación y la instalación automática sin bucles.
-
 ---
 
 ## Subbots (sesiones adicionales)
@@ -88,6 +86,55 @@ El dueño puede agregar **subbots**: otros números de WhatsApp vinculados al mi
   }
 }
 ```
+
+## Automatizaciones de grupo
+
+Cada grupo puede activar o desactivar estas funciones por separado (solo administradores del grupo o el dueño):
+
+| Comando | Qué hace |
+| --- | --- |
+| `#autodownload on\|off` | Descarga automáticamente enlaces de **TikTok** y **YouTube** enviados al grupo (sin usar `#ttdl`/`#yta`) |
+| `#autosticker on\|off` | Convierte automáticamente en sticker las imágenes y videos que envíen al grupo |
+| `#autoia on\|off` | Responde con IA cuando mencionan al bot, responden a un mensaje suyo o escriben empezando con `ia ` / `IA:` |
+| `#autos` | Muestra el estado de las tres automatizaciones en el grupo |
+
+- Están **desactivadas por defecto**; se guardan por grupo en `autofeatures.json`.
+- Tienen cooldowns para evitar spam y, en subbots, la auto-descarga respeta la política de descargas (`subbots.downloadPolicy`).
+- Configuración opcional en `takashi.json`:
+
+```json
+"autofeatures": {
+  "defaults": { "autodownload": false, "autosticker": false, "autoia": false },
+  "autoDownloadCooldownMs": 15000,
+  "autoStickerCooldownMs": 4000,
+  "autoIaCooldownMs": 8000,
+  "youtubeMode": "audio"
+}
+```
+
+`youtubeMode` puede ser `"audio"` (por defecto, envía el audio con su portada) o `"video"` (envía el video).
+
+## Advertencias para miembros (warns)
+
+Sistema de moderación para grupos; los datos se guardan por grupo y miembro en `warns.json`.
+
+| Comando | Qué hace |
+| --- | --- |
+| `#warn @miembro [motivo]` | Agrega una advertencia (también responde al mensaje del miembro con `#warn motivo`) |
+| `#warns [@miembro]` | Muestra las advertencias de un miembro (cada uno puede ver las suyas; admins/owner las de todos) |
+| `#unwarn @miembro` | Quita la última advertencia |
+| `#clearwarns @miembro` | Borra todas las advertencias del miembro |
+
+- Solo administradores del grupo o el dueño pueden advertir/quitar advertencias.
+- No se puede advertir al bot, al dueño, a uno mismo ni (salvo el dueño) a administradores/superadmins.
+- Al alcanzar el límite (por defecto **3**), el bot expulsa al miembro si es administrador del grupo; si no lo es, avisa que no pudo expulsarlo. Las advertencias se limpian al expulsar.
+- Configurable en `takashi.json`:
+
+```json
+"warns": { "limit": 3, "action": "kick" }
+```
+
+`action: "kick"` expulsa al llegar al límite; podés poner `"none"` para solo avisar sin expulsar.
 
 > Las instrucciones antiguas basadas en `takashi-bot` se conservan más abajo como referencia histórica del host anterior.
 
@@ -266,6 +313,8 @@ Los comandos empiezan con `#` en esta versión. Algunos para probar:
 | `#ytv <enlace>` | Descarga video de YouTube |
 | `#s` / `#sticker` / `#sa` | Responde a una imagen/GIF/video corto para hacer un sticker (los videos de hasta 10 s llevan sonido en el host Baileys) |
 | `#subbots` / `#subbot` | Panel y administración de subbots (solo dueño) |
+| `#autodownload` / `#autosticker` / `#autoia` | Automatizaciones por grupo (admin) |
+| `#warn` / `#warns` / `#unwarn` | Advertencias para miembros del grupo |
 | `#groupinfo` | Muestra información del grupo (dentro de un grupo) |
 
 Escribe `#menu <comando>` para ver la ayuda de un comando, por ejemplo `#menu ping`.

@@ -19,6 +19,8 @@ media/submenu-*.jpg
 media/ping-*.jpg
 welcome.json
 antilink.json
+autofeatures.json
+warns.json
 group-rules.json
 mode.json
 media/yt-*.jpg
