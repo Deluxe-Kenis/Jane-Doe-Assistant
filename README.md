@@ -87,24 +87,23 @@ El dueño puede agregar **subbots**: otros números de WhatsApp vinculados al mi
 }
 ```
 
-## Automatizaciones de grupo
+## Automatizaciones por chat
 
-Cada grupo puede activar o desactivar estas funciones por separado (solo administradores del grupo o el dueño):
+Cada **chat** (grupo o privado) activa o desactiva estas funciones por separado; activarlas en un chat **no afecta a los demás** y no hay valores globales por defecto. En grupos las cambian administradores o el dueño; en chats privados solo el dueño.
 
 | Comando | Qué hace |
 | --- | --- |
-| `#autodownload on\|off` | Descarga automáticamente enlaces de **TikTok** y **YouTube** enviados al grupo (sin usar `#ttdl`/`#yta`) |
-| `#autosticker on\|off` | Convierte automáticamente en sticker las imágenes y videos que envíen al grupo |
-| `#autoia on\|off` | Responde con IA cuando mencionan al bot, responden a un mensaje suyo o escriben empezando con `ia ` / `IA:` |
-| `#autos` | Muestra el estado de las tres automatizaciones en el grupo |
+| `#autodownload on\|off` | Descarga automáticamente enlaces de **TikTok** y **YouTube** enviados a este chat (sin usar `#ttdl`/`#yta`) |
+| `#autosticker on\|off` | Convierte automáticamente en sticker las imágenes y videos que envíen a este chat |
+| `#autoia on\|off` | En grupos: responde con IA cuando mencionan al bot, responden a un mensaje suyo o escriben empezando con `ia ` / `IA:`. En privado: responde con IA a todos los mensajes de ese chat |
+| `#autos` | Muestra el estado de las tres automatizaciones en este chat |
 
-- Están **desactivadas por defecto**; se guardan por grupo en `autofeatures.json`.
+- Están **desactivadas por defecto** en cada chat; se guardan por JID de chat en `autofeatures.json`.
 - Tienen cooldowns para evitar spam y, en subbots, la auto-descarga respeta la política de descargas (`subbots.downloadPolicy`).
-- Configuración opcional en `takashi.json`:
+- Configuración opcional de tiempos en `takashi.json`:
 
 ```json
 "autofeatures": {
-  "defaults": { "autodownload": false, "autosticker": false, "autoia": false },
   "autoDownloadCooldownMs": 15000,
   "autoStickerCooldownMs": 4000,
   "autoIaCooldownMs": 8000,
@@ -313,7 +312,7 @@ Los comandos empiezan con `#` en esta versión. Algunos para probar:
 | `#ytv <enlace>` | Descarga video de YouTube |
 | `#s` / `#sticker` / `#sa` | Responde a una imagen/GIF/video corto para hacer un sticker (los videos de hasta 10 s llevan sonido en el host Baileys) |
 | `#subbots` / `#subbot` | Panel y administración de subbots (solo dueño) |
-| `#autodownload` / `#autosticker` / `#autoia` | Automatizaciones por grupo (admin) |
+| `#autodownload` / `#autosticker` / `#autoia` | Automatizaciones por chat (en grupos: admin; en privado: dueño) |
 | `#warn` / `#warns` / `#unwarn` | Advertencias para miembros del grupo |
 | `#groupinfo` | Muestra información del grupo (dentro de un grupo) |
 

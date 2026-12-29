@@ -31,11 +31,6 @@
     "firstCheckMs": 45000
   },
   "autofeatures": {
-    "defaults": {
-      "autodownload": false,
-      "autosticker": false,
-      "autoia": false
-    },
     "autoDownloadCooldownMs": 15000,
     "autoStickerCooldownMs": 4000,
     "autoIaCooldownMs": 8000,

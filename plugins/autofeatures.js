@@ -43,16 +43,12 @@ function saveAll(baseDir, state) {
     throw new Error("no se pudo guardar autofeatures.json (errno " + errno + ")");
   }
 }
-function defaultFlags(config) {
-  const defs = config?.autofeatures?.defaults || {};
-  const out = { ...DEFAULT_OFF };
-  for (const f of FEATURES) if (defs[f] !== undefined) out[f] = Boolean(defs[f]);
-  return out;
-}
-function groupState(baseDir, config, chat) {
+function groupState(baseDir, _config, chat) {
+  // Estrictamente por chat: sin valores globales; si el chat no tiene
+  // configuración guardada, todas las automatizaciones están OFF.
   const all = loadAll(baseDir);
   const entry = all[chat] && typeof all[chat] === "object" ? all[chat] : {};
-  const out = defaultFlags(config);
+  const out = { ...DEFAULT_OFF };
   for (const f of FEATURES) if (entry[f] !== undefined) out[f] = Boolean(entry[f]);
   return out;
 }
@@ -97,13 +93,17 @@ async function checkAdmin(ctx) {
 function statusText(ctx, baseDir) {
   const st = groupState(baseDir, ctx.config, ctx.m.chat);
   const prefix = ctx.usedPrefix || "#";
-  const lines = ["*⌜ Automatizaciones del grupo ⌟*", ""];
+  const lines = ["*⌜ Automatizaciones de este chat ⌟*", ""];
   for (const f of FEATURES) lines.push("• " + FEATURE_LABELS[f] + ": *" + (st[f] ? "ON" : "OFF") + "*");
   lines.push("");
-  lines.push("Activa o desactiva con:");
+  lines.push("Activa o desactiva con (solo afecta a este chat):");
   lines.push("`" + prefix + "autodownload on|off` — descarga enlaces de TikTok y YouTube");
   lines.push("`" + prefix + "autosticker on|off` — convierte imágenes/videos en sticker");
-  lines.push("`" + prefix + "autoia on|off` — responde con IA a menciones, respuestas al bot o mensajes que empiezan con \"ia \"");
+  if (ctx.isGroup) {
+    lines.push("`" + prefix + "autoia on|off` — responde con IA a menciones, respuestas al bot o mensajes que empiezan con \"ia \"");
+  } else {
+    lines.push("`" + prefix + "autoia on|off` — responde con IA a todos los mensajes de este chat privado");
+  }
   return lines.join("\n");
 }
 function contentKind(msg) {
@@ -162,8 +162,13 @@ function autoIaInput(ctx, text) {
   const ci = findContextInfo(ctx.m.message);
   let triggered = false;
   let input = String(text || "").trim();
-  if (ci && ci.quotedMessage && ci.participant && botIds.has(userPart(ci.participant))) triggered = true;
-  if (ci && Array.isArray(ci.mentionedJid) && ci.mentionedJid.some((j) => botIds.has(userPart(j)))) triggered = true;
+  if (!ctx.isGroup) {
+    // En chat privado, con auto-IA activada, responde a todos los mensajes.
+    triggered = true;
+  } else {
+    if (ci && ci.quotedMessage && ci.participant && botIds.has(userPart(ci.participant))) triggered = true;
+    if (ci && Array.isArray(ci.mentionedJid) && ci.mentionedJid.some((j) => botIds.has(userPart(j)))) triggered = true;
+  }
   const tm = input.match(/^!?(?:ia|ai)(?:[\s:,-]+)([\s\S]+)$/i);
   if (tm) {
     triggered = true;
@@ -278,13 +283,13 @@ export default {
   commands: ["autodownload", "autosticker", "autoia", "autos"],
   aliases: ["autodescarga", "autoai", "autofeatures"],
   category: "group",
-  description: "Automatizaciones por grupo: auto-descarga de TikTok/YouTube, auto-sticker y auto-IA (admin)",
+  description: "Automatizaciones por chat: auto-descarga de TikTok/YouTube, auto-sticker y auto-IA (en grupos admin, en privado dueño)",
   usage: "autodownload on|off | autosticker on|off | autoia on|off | autos",
   cooldownMs: 1200,
   timeoutMs: 30000,
   async before(ctx) {
     try {
-      if (!ctx.isGroup || !ctx.m || !ctx.m.message) return false;
+      if (!ctx.m || !ctx.m.message) return false;
       const text = String(ctx.m.text || "").trim();
       const prefixes = [...(ctx.config?.prefix || ["#"]), "$"];
       if (prefixes.some((p) => p && text.startsWith(p))) return false;
@@ -300,10 +305,6 @@ export default {
   async run(ctx) {
     const { m, argv, command, isGroup, isOwner, config } = ctx;
     const prefix = ctx.usedPrefix || "#";
-    if (!isGroup) {
-      await m.reply("Este comando solo puede usarse en grupos.");
-      return;
-    }
     const cmd = String(command || m.command || "").toLowerCase();
     const baseDir = config?.baseDir || ".";
     if (cmd === "autos" || cmd === "autofeatures") {
@@ -319,16 +320,24 @@ export default {
     const st = groupState(baseDir, config, m.chat);
     const label = FEATURE_LABELS[feat];
     if (!arg || ["status", "estado"].includes(arg)) {
-      await m.reply("*" + label + ":* " + (st[feat] ? "ON" : "OFF") + "\n\nCambia con: `" + prefix + cmd + " on|off`");
+      await m.reply("*" + label + ":* " + (st[feat] ? "ON" : "OFF") + "\n\nCambia con: `" + prefix + cmd + " on|off`\n_(Solo afecta a este chat.)_");
       return;
     }
     if (!["on", "off", "activar", "desactivar", "enable", "disable", "1", "0"].includes(arg)) {
       await m.reply("Uso: `" + prefix + cmd + " on|off`");
       return;
     }
-    const info = await checkAdmin(ctx);
-    if (!info.isAdmin && !isOwner) {
-      await m.reply("Solo los administradores del grupo o el dueño pueden cambiar esta automatización.");
+    let allowed = false;
+    if (isGroup) {
+      const info = await checkAdmin(ctx);
+      allowed = Boolean(info.isAdmin || isOwner);
+    } else {
+      allowed = Boolean(isOwner);
+    }
+    if (!allowed) {
+      await m.reply(isGroup
+        ? "Solo los administradores del grupo o el dueño pueden cambiar esta automatización."
+        : "En un chat privado solo el dueño puede cambiar las automatizaciones.");
       return;
     }
     const value = ["on", "activar", "enable", "1"].includes(arg);
@@ -338,13 +347,16 @@ export default {
       await m.reply("No se pudo guardar la configuración: " + e.message);
       return;
     }
+    const scope = isGroup ? "este grupo" : "este chat privado";
     const extra = feat === "autodownload" && value
-      ? "\n_Los enlaces de TikTok y YouTube se descargarán automáticamente (máx. cada " + Math.round(cooldownMs(config, "autoDownloadCooldownMs", 15000) / 1000) + " s por grupo)._"
+      ? "\n_Los enlaces de TikTok y YouTube se descargarán automáticamente en " + scope + " (máx. cada " + Math.round(cooldownMs(config, "autoDownloadCooldownMs", 15000) / 1000) + " s)._"
       : feat === "autosticker" && value
-        ? "\n_Convierte automáticamente en sticker las imágenes y videos que se envíen al grupo._"
+        ? "\n_Convierte automáticamente en sticker las imágenes y videos que se envíen a " + scope + "._"
         : feat === "autoia" && value
-          ? "\n_Responderá con IA cuando mencionen al bot, respondan a un mensaje suyo o escriban empezando con \"ia \"._"
+          ? (isGroup
+            ? "\n_Responderá con IA cuando mencionen al bot, respondan a un mensaje suyo o escriban empezando con \"ia \"._"
+            : "\n_Responderá con IA a todos los mensajes de este chat privado._")
           : "";
-    await m.reply("✅ *" + label + "* ahora está *" + (value ? "ON" : "OFF") + "* en este grupo." + extra);
+    await m.reply("✅ *" + label + "* ahora está *" + (value ? "ON" : "OFF") + "* en " + scope + "." + extra);
   }
 };
