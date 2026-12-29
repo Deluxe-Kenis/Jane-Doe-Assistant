@@ -194,6 +194,15 @@ Los plugins son los archivos `.js` dentro de `plugins/`.
 
 ⚠️ **Instala únicamente plugins de personas en las que confíes por completo.** Un plugin corre dentro del bot con permisos totales: puede leer tu configuración y ejecutar comandos en tu servidor. Un plugin malicioso puede tomar el control del bot y de la máquina. Ante la duda, no lo instales.
 
+### Subir archivos y generar enlaces: `#upload`
+
+Responde a una imagen, video, audio, sticker o documento con `#upload` (o `#subir`) y el bot lo sube a **Kadokun Cloud** (`cloud.kadokun.tech`), devolviendo un enlace directo con botones para **copiar** y **abrir**.
+
+- `#upload` — enlace permanente (por defecto).
+- `#upload 1h` / `#upload 1d` / `#upload 7d` / `#upload 30d` / `#upload perm` — elige caducidad.
+- Límite: 100 MB por archivo. Los archivos ≤ 20 MB se guardan en Telegram y los más grandes en VPS del servicio.
+- Requiere `curl` en el servidor para archivos grandes (para los pequeños usa `fetch` si no está). Para instalarlo: `sudo apt install curl`.
+
 ---
 
 ## Mantener el bot siempre activo (systemd, opcional)
@@ -311,7 +320,7 @@ Los componentes de terceros conservan sus propias licencias: MBJS/libmochiberry 
 
 ## Comandos incluidos (traducidos)
 
-- **General:** `#menu`, `#help`, `#allmenu`
+- **General:** `#menu`, `#help`, `#allmenu`, `#upload`, `#subir`
 - **Información:** `#ping`, `#speed`, `#owner`, `#creator`
 - **Grupo:** `#welcome`, `#goodbye`, `#antilink`, `#kick`, `#promote`, `#demote`, `#add`, `#groupinfo`, `#ginfo`
 - **Descargas:** `#ttdl`, `#tiktok`, `#tt`, `#yta`, `#ytmp3`, `#ytv`, `#ytmp4`, `#play`, `#ytplay`, `#ytsearch`

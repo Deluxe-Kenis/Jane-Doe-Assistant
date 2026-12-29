@@ -1,0 +1,278 @@
+import * as os from "mbjs:os";
+import * as std from "mbjs:std";
+
+const ENDPOINT = "https://cloud.kadokun.tech/api/upload";
+const ORIGIN = "https://cloud.kadokun.tech";
+const MAX_BYTES = 100 * 1024 * 1024;
+const MAX_FETCH_BYTES = 16 * 1024 * 1024;
+const EXPIRY = {
+  "0": "0", "perm": "0", "permanente": "0", "permanent": "0",
+  "1h": "3600", "1hora": "3600", "hora": "3600",
+  "1d": "86400", "1dia": "86400", "dia": "86400",
+  "7d": "604800", "7dias": "604800", "semana": "604800",
+  "30d": "2592000", "30dias": "2592000", "mes": "2592000"
+};
+const EXPIRY_LABEL = {
+  "0": "Permanente", "3600": "1 hora", "86400": "1 día",
+  "604800": "7 días", "2592000": "30 días"
+};
+const EXT_BY_MIME = {
+  "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
+  "image/gif": ".gif", "image/heic": ".heic", "image/svg+xml": ".svg",
+  "video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov",
+  "video/3gpp": ".3gp", "audio/ogg": ".ogg", "audio/mp4": ".m4a",
+  "audio/mpeg": ".mp3", "audio/aac": ".aac", "audio/webm": ".webm",
+  "audio/amr": ".amr", "application/pdf": ".pdf", "application/zip": ".zip",
+  "text/plain": ".txt", "application/octet-stream": ".bin"
+};
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const shellQuote = (p) => "'" + String(p).replace(/'/g, "'\\''") + "'";
+
+function unwrap(msg) {
+  let cur = msg;
+  for (let depth = 0; depth < 4 && cur && typeof cur === "object"; depth++) {
+    const inner = cur.ephemeralMessage?.message ?? cur.viewOnceMessage?.message ??
+      cur.viewOnceMessageV2?.message ?? cur.documentWithCaptionMessage?.message;
+    if (!inner) break;
+    cur = inner;
+  }
+  return cur;
+}
+function pickMedia(msg) {
+  if (!msg || typeof msg !== "object") return null;
+  const map = [
+    ["imageMessage", "image"], ["videoMessage", "video"],
+    ["audioMessage", "audio"], ["documentMessage", "document"],
+    ["stickerMessage", "sticker"]
+  ];
+  for (const [key, kind] of map) {
+    const node = msg[key];
+    if (!node || typeof node !== "object") continue;
+    const mime = String(node.mimetype || "");
+    return { kind, node, proto: { [key]: node }, mime, fileName: String(node.fileName || "") };
+  }
+  return null;
+}
+function findMedia(message) {
+  const own = unwrap(message);
+  const direct = pickMedia(own);
+  if (direct) return direct;
+  if (own && typeof own === "object") {
+    for (const key of Object.keys(own)) {
+      const quoted = own[key]?.contextInfo?.quotedMessage;
+      if (quoted) {
+        const found = pickMedia(unwrap(quoted));
+        if (found) return found;
+      }
+    }
+  }
+  return null;
+}
+function extOf(mime) {
+  const base = String(mime || "").split(";")[0].trim().toLowerCase();
+  if (EXT_BY_MIME[base]) return EXT_BY_MIME[base];
+  const slash = base.indexOf("/");
+  if (slash > 0) {
+    const sub = base.slice(slash + 1).replace(/[^a-z0-9]/g, "").slice(0, 8);
+    if (sub) return "." + (sub === "jpeg" ? "jpg" : sub);
+  }
+  return ".bin";
+}
+function safeFileName(name, mime) {
+  let clean = String(name || "").replace(/[\\/\r\n\t"';|*?<>]/g, "_").replace(/^\.+/, "").trim();
+  if (!clean || clean === "_") clean = "archivo";
+  if (!/\.[a-z0-9]{1,8}$/i.test(clean)) clean += extOf(mime);
+  return clean.slice(0, 120);
+}
+function safeMime(mime) {
+  const m = String(mime || "application/octet-stream").split(";")[0].trim();
+  return /^[A-Za-z0-9.+-]+\/[A-Za-z0-9.+-]+$/.test(m) ? m : "application/octet-stream";
+}
+function fmtSize(bytes) {
+  const n = Number(bytes || 0);
+  if (n < 1024) return n + " B";
+  if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1048576).toFixed(2) + " MB";
+}
+function makeTempDir(config) {
+  for (const base of [config?.baseDir || ".", std.getenv?.("TMPDIR"), "/tmp"]) {
+    if (!base) continue;
+    const [dir] = os.mkdtemp(String(base).replace(/\/+$/, "") + "/.takashi-upload-XXXXXX");
+    if (dir) return dir;
+  }
+  throw new Error("no se pudo crear la carpeta temporal para subir el archivo");
+}
+function writeFile(path, bytes) {
+  const file = std.open(path, "wb");
+  if (!file) throw new Error("no se pudo guardar el archivo temporal");
+  try {
+    let offset = 0;
+    while (offset < bytes.byteLength) {
+      const written = file.write(bytes.buffer, bytes.byteOffset + offset, Math.min(256 * 1024, bytes.byteLength - offset));
+      if (!(written > 0)) throw new Error("no se pudo escribir el archivo temporal");
+      offset += written;
+    }
+  } finally {
+    file.close();
+  }
+}
+async function uploadWithCurl(signal, inPath, fileName, mime, expire, dir) {
+  const outPath = dir + "/out.json";
+  const errPath = dir + "/curl.err";
+  const exitPath = dir + "/exit";
+  const script = "command -v curl >/dev/null 2>&1 || exit 127; " +
+    "curl -sS --connect-timeout 20 --max-time 900 -X POST \"" + ENDPOINT + "\" " +
+    "-H \"x-expire: $5\" -F \"file=@$1;filename=$2;type=$3\" -o \"$6\" 2>\"$7\"";
+  const args = [inPath, fileName, mime, exitPath, expire, outPath, errPath].map(shellQuote).join(" ");
+  const wrapper = "sh -c '(" + script + "); echo $? > \"$4\"' _ " + args + " >/dev/null 2>&1 &";
+  const proc = std.popen(wrapper, "r");
+  if (!proc) throw new Error("no se pudo iniciar la subida");
+  proc.readAsString();
+  proc.close();
+
+  const deadline = Date.now() + 930000;
+  let raw = null;
+  while (Date.now() < deadline) {
+    if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error("subida cancelada");
+    raw = std.loadFile(exitPath);
+    if (raw != null && String(raw).trim() !== "") break;
+    raw = null;
+    await sleep(150);
+  }
+  if (raw == null) throw new Error("tiempo agotado al subir el archivo");
+  const code = Number.parseInt(String(raw).trim(), 10);
+  if (code === 127) return { missingCurl: true };
+  const out = std.loadFile(outPath) || "";
+  if (code !== 0) {
+    const err = String(std.loadFile(errPath) || "").trim().slice(0, 200);
+    throw new Error("curl falló (código " + code + ")" + (err ? ": " + err : ""));
+  }
+  return parseResponse(out);
+}
+function parseResponse(raw) {
+  let data;
+  try { data = JSON.parse(String(raw || "")); } catch {
+    throw new Error("el servidor no devolvió una respuesta válida");
+  }
+  if (!data?.url || !String(data.url).startsWith(ORIGIN + "/")) {
+    throw new Error(String(data?.error || "el servidor no devolvió un enlace"));
+  }
+  return data;
+}
+async function uploadWithFetch(fetch, signal, bytes, fileName, mime, expire) {
+  const form = new FormData();
+  form.append("file", new Blob([bytes], { type: mime }), fileName);
+  const res = await fetch(ENDPOINT, {
+    method: "POST",
+    signal,
+    maxBytes: 1024 * 1024,
+    timeoutMs: 120000,
+    headers: { "x-expire": expire },
+    body: form
+  });
+  return parseResponse(await res.text());
+}
+
+export default {
+  name: "upload",
+  commands: ["upload", "subir"],
+  aliases: ["up"],
+  category: "general",
+  description: "Sube un archivo de WhatsApp a Kadokun Cloud y devuelve el enlace directo",
+  usage: "#upload [1h|1d|7d|30d|perm] (responde a un archivo)",
+  cooldownMs: 2000,
+  timeoutMs: 9e5,
+  async run(ctx) {
+    const { m, argv, fetch, signal, downloadMedia, usedPrefix } = ctx;
+    const prefix = usedPrefix || "#";
+    const arg = String(argv[0] || "").toLowerCase();
+    const expire = EXPIRY[arg] ?? "0";
+    if (argv[0] && EXPIRY[arg] === undefined) {
+      await m.reply("Uso: *" + prefix + "upload [1h|1d|7d|30d|perm]*\nResponde a una imagen, video, audio, sticker o documento.\nCaducidad: 1h = 1 hora, 1d = 1 día, 7d = 7 días, 30d = 30 días, perm = permanente (por defecto).");
+      return;
+    }
+
+    const target = findMedia(m.message);
+    if (!target) {
+      await m.reply("Responde a una imagen, video, audio, sticker o documento con *" + prefix + "upload* para subirlo y obtener el link.");
+      return;
+    }
+    const node = target.node;
+    const declared = Number(node.fileLength || 0);
+    if (declared > MAX_BYTES) {
+      await m.reply("El archivo supera el límite de 100 MB.");
+      return;
+    }
+
+    const dir = makeTempDir(ctx.config);
+    let inPath;
+    try {
+      await m.reply("⬆️ Descargando y subiendo a Kadokun Cloud…");
+      const source = await downloadMedia(target.proto, { maxBytes: MAX_BYTES, timeoutMs: 18e4, signal });
+      const size = Number(source.size || declared || 0);
+      if (size > MAX_BYTES) throw new Error("el archivo supera el límite de 100 MB");
+      if (source.path) {
+        inPath = source.path;
+      } else {
+        inPath = dir + "/input.bin";
+        writeFile(inPath, source.bytes || source);
+      }
+      const mime = safeMime(source.mime || node.mimetype);
+      const fileName = safeFileName(source.fileName || node.fileName, mime);
+
+      let result;
+      try {
+        result = await uploadWithCurl(signal, inPath, fileName, mime, expire, dir);
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        console.log("UPLOAD-CURL-ERROR:" + e.message);
+        result = { missingCurl: true, curlError: e.message };
+      }
+      if (result.missingCurl) {
+        if (size <= MAX_FETCH_BYTES && typeof FormData !== "undefined" && typeof Blob !== "undefined") {
+          const file = std.open(inPath, "rb");
+          if (!file) throw new Error("no se pudo leer el archivo para subirlo");
+          let bytes;
+          try {
+            const [st] = os.stat(inPath);
+            bytes = new Uint8Array(file.readAsArrayBuffer(st.size));
+          } finally { file.close(); }
+          result = await uploadWithFetch(fetch, signal, bytes, fileName, mime, expire);
+        } else {
+          throw new Error("falta curl en el servidor para subir archivos grandes (instálalo con: apt install curl)");
+        }
+      }
+
+      const body = [
+        "*⌜ Kadokun Cloud · Link listo ⌟*",
+        "",
+        "*Archivo:* " + fileName,
+        "*Tamaño:* " + fmtSize(result.size || size),
+        "*Tipo:* " + (result.type || mime),
+        "*Caducidad:* " + (EXPIRY_LABEL[expire] || "Permanente") +
+          (result.expires ? " (" + new Date(result.expires).toISOString().slice(0, 16).replace("T", " ") + " UTC)" : ""),
+        "*Almacenamiento:* " + (result.storage === "vps" ? "VPS" : "Telegram"),
+        "",
+        "*Link directo:*",
+        result.url
+      ].join("\n");
+      const buttons = [
+        { type: "cta_copy", display_text: "📋 Copiar link", id: "copiar", copy_code: result.url },
+        { type: "cta_url", display_text: "🌐 Abrir", id: "abrir", url: result.url },
+        { type: "quick_reply", display_text: "⬆️ Subir otro", id: prefix + "upload" }
+      ];
+      await m.buttons({ title: "Kadokun Cloud", footer: "Subida completada", body, buttons })
+        .catch(() => m.buttons({ title: "Kadokun Cloud", body, buttons: [buttons[2]] }))
+        .catch(() => m.reply(body));
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      console.log("UPLOAD-ERROR:" + e.message);
+      await m.reply("⚠️ No se pudo subir el archivo: " + e.message);
+    } finally {
+      if (inPath && inPath.startsWith(dir + "/")) os.remove(inPath);
+      for (const name of ["out.json", "curl.err", "exit"]) os.remove(dir + "/" + name);
+      os.remove(dir);
+    }
+  }
+};
