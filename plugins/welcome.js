@@ -764,22 +764,37 @@ async function groupMeta(ctx, chat) {
   try {
     if (typeof ctx.getGroupMetadata === "function") {
       const m = await ctx.getGroupMetadata();
-      if (m) return m;
+      if (m && (m.subject || m.participants || m.size)) return m.metadata || m;
     }
-  } catch {}
-  try {
-    const g = ctx.client?.group;
-    if (g?.getMetadata) {
-      const m = await g.getMetadata(chat);
-      if (m) return m.metadata || m;
+  } catch (e) { console.log("WELCOME-META-CTX-ERROR:" + e.message); }
+  const client = ctx.client;
+  const candidates = [
+    ["client.getGroupMetadata", () => client?.getGroupMetadata && client.getGroupMetadata(chat)],
+    ["client.group.getGroupMetadata", () => client?.group?.getGroupMetadata && client.group.getGroupMetadata(chat)],
+    ["client.group.getMetadata", () => client?.group?.getMetadata && client.group.getMetadata(chat)],
+    ["client.group.metadata", () => client?.group?.metadata && client.group.metadata(chat)],
+    ["client.group.queryGroupMetadata", () => client?.group?.queryGroupMetadata && client.group.queryGroupMetadata(chat)],
+    ["client.group.fetchMetadata", () => client?.group?.fetchMetadata && client.group.fetchMetadata(chat)],
+    ["client.group.queryAllGroups", () => client?.group?.queryAllGroups && client.group.queryAllGroups()],
+    ["client.group.metadataCacheGet", () => client?.group?.metadataCache?.get && client.group.metadataCache.get(chat)],
+    ["client.group.metadataStoreGet", () => client?.group?.metadataStore?.get && client.group.metadataStore.get(chat)]
+  ];
+  for (const [name, fn] of candidates) {
+    try {
+      let m = await fn();
+      if (m && Array.isArray(m)) {
+        m = m.find((x) => (x?.jid === chat || x?.id === chat || x?.metadata?.jid === chat)) || null;
+      }
+      if (m && m.metadata) m = m.metadata;
+      if (m && (m.subject || m.participants || m.size || m.totalParticipants)) {
+        console.log("WELCOME-META-OK:" + name + " subject=" + (m.subject || "") + " participants=" + (m.participants?.length ?? "?") + " size=" + (m.size ?? "?"));
+        return m;
+      }
+    } catch (e) {
+      console.log("WELCOME-META-ERROR:" + name + " " + e.message);
     }
-    if (g?.metadata) {
-      const m = await g.metadata(chat);
-      if (m) return m.metadata || m;
-    }
-  } catch (e) {
-    console.log("WELCOME-META-ERROR:" + e.message);
   }
+  console.log("WELCOME-META-FAIL:" + chat);
   return null;
 }
 
@@ -908,7 +923,7 @@ export default {
     const mentionedJids = shown.map((t) => t.jid);
     const meta = await groupMeta(ctx, chat);
     const groupName = meta?.subject || event?.groupName || event?.subject || "Grupo";
-    const memberCount = meta?.size ?? meta?.participants?.length ?? (targets.length + 1);
+    const memberCount = meta?.size ?? meta?.totalParticipants ?? meta?.participants?.length ?? "?";
     const now = new Date();
     const time = now.toISOString().slice(11, 16) + " UTC";
     const firstName = shown[0].label || userPart(shown[0].jid);
