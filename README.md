@@ -121,6 +121,20 @@ Se portaron y adaptaron los **1.602 comandos simples** de `case.js` de `/storage
 - `#tools1500 <grupo>` → lista los comandos de un grupo: `text`, `math`, `random`, `date`, `encode`, `validate`, `color`, `format`, `convert`, `extra` o `extras`. También acepta nombres en español (`texto`, `matematicas`, `fechas`, `validar`, `colores`, `convertir`, etc.).
 - Ejemplos: `#say hola`, `#txtbesar hola mundo`, `#txtkecil HOLA`, `#mathjumlah 1 2 3`, `#mathprima 7`, `#randpassword16`, `#validemail correo@example.com`, `#base64encode hola`, `#sha256 texto`, `#formatjson {"a":1}`, `#convkmhm 5`, `#dateplus7`, `#txtpotong100 <texto>`, `#txtawal10 <texto>`, `#txtulang5 hola`, `#demorse .... --- .-.. .-`, `#hitungumur 1990-05-20`.
 
+## Activar / desactivar funciones (`#enable` / `#disable`)
+
+Sistema de interruptores por **grupo** o **global** (todo el bot) con selección mediante **listas** interactivas y banner (`media/features.jpg`):
+
+- `#enable` → abre la lista de categorías para activar funciones en el grupo actual (admin o dueño).
+- `#disable` → abre la lista para desactivar funciones en el grupo actual.
+- `#enable global` / `#disable global` → listas con alcance global (solo el dueño, desde el bot principal).
+- `#features` → tarjeta con el estado de funciones desactivadas en el grupo y globalmente.
+- También se puede escribir directo: `#disable youtube`, `#enable youtube global`, `#disable tools-simple grupo`, `#enable cat tools group` (abre la lista de esa categoría).
+- Cada categoría muestra sus plugins/funciones con estado ✅/❌ y descripción de comandos; al elegir una se activa o desactiva y se confirma con la misma imagen.
+- Los plugins/funciones desactivados **no ejecutan comandos ni hooks** (por ejemplo, desactivar `welcome` apaga bienvenidas; `autofeatures` apaga auto-descarga/sticker/IA; `youtube` apaga `#play`, `#yta`, etc.) y los globales afectan también a los subbots.
+- Los plugins de dueño (`update`, `subbots`, `mode`, `$`) y el propio `features` están protegidos y no aparecen en la lista.
+- El estado se guarda en `features.json` (fuera de git).
+
 ## Advertencias para miembros (warns)
 
 Sistema de moderación para grupos; los datos se guardan por grupo y miembro en `warns.json`.
@@ -332,6 +346,8 @@ Los comandos empiezan con `#` en esta versión. Algunos para probar:
 | `#pinterest <búsqueda>` | Busca imágenes en Pinterest y las envía juntas en un **álbum** (sin spam de mensajes) |
 | `#pinterest <enlace>` / `#pindl <enlace>` | Descarga la imagen de un pin de Pinterest (también acepta enlaces `pin.it`) |
 | `#tools1500 [grupo]` | Ayuda de las 1602 herramientas simples portadas de Deluxe Assistant (`.newbot/case.js`) |
+| `#enable` / `#disable` | Activar o desactivar funciones del bot por **lista**, con alcance **grupo** o **global** (admin/dueño) |
+| `#features` | Ver el estado de funciones desactivadas en el grupo y globalmente |
 | `#groupinfo` | Muestra información del grupo (dentro de un grupo) |
 
 Escribe `#menu <comando>` para ver la ayuda de un comando, por ejemplo `#menu ping`.

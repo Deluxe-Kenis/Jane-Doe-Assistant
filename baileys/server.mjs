@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createMbjsFetch } from "./shims/fetch.mjs";
 import { setExitHandler } from "./shims/std.mjs";
 import { createSubbotManager } from "./subbots-manager.mjs";
+import { loadFeatures, isPluginDisabled } from "../lib/features.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CATEGORY_ORDER = ["general", "info", "owner", "group", "download", "tools", "ai", "logos", "anime", "fun", "maker"];
@@ -1309,10 +1310,13 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
     if (owner && !isGroup) lastOwnerChat = chat;
     const state = { raw, key, chat, inner, parsed, text, isGroup, ident };
     const baseCtx = buildCtx(state, { text, command: "", args: "", argv: [], usedPrefix: "", isOwner: owner, startedAt: receivedAt, queuedMs: 0 });
+    const featState = loadFeatures(baseDir);
+    const disabledInChat = (name) => name !== "features" && isPluginDisabled(featState, chat, name);
 
     // Hooks "before" (antilink, shell $, etc.)
     for (const plugin of plugins) {
       if (typeof plugin.before !== "function") continue;
+      if (disabledInChat(plugin.name)) continue;
       if (ownerBlockedOnSubbot && (plugin.owner || plugin.category === "owner")) continue;
       if (!beforeFilterPass(plugin.beforeFilter, baseCtx)) continue;
       try {
@@ -1354,6 +1358,12 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
       return;
     }
     if (typeof plugin.run !== "function") return;
+    if (disabledInChat(plugin.name)) {
+      const globalOff = Array.isArray(featState?.global?.disabled) && featState.global.disabled.includes(plugin.name);
+      const where = globalOff ? "globalmente" : "en este chat";
+      await baseCtx.m.reply("🔒 La función *" + plugin.name + "* está desactivada " + where + ". Un administrador o el dueño puede activarla con *#enable*.").catch(() => {});
+      return;
+    }
 
     // Mode checks (el dueño siempre puede usar el bot y cambiar el modo).
     if (!owner) {
@@ -1500,8 +1510,10 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
       signal: null,
       getGroupMetadata: (jid) => getGroupMetadata(jid || chat)
     };
+    const eventFeatState = loadFeatures(baseDir);
     for (const plugin of plugins) {
       if (typeof plugin.onGroupEvent !== "function") continue;
+      if (plugin.name !== "features" && isPluginDisabled(eventFeatState, chat, plugin.name)) continue;
       try {
         await plugin.onGroupEvent(ctx);
       } catch (e) {

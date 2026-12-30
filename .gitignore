@@ -20,6 +20,7 @@ media/ping-*.jpg
 welcome.json
 antilink.json
 autofeatures.json
+features.json
 warns.json
 group-rules.json
 mode.json
