@@ -121,6 +121,16 @@ Se portaron y adaptaron los **1.602 comandos simples** de `case.js` de `/storage
 - `#tools1500 <grupo>` → lista los comandos de un grupo: `text`, `math`, `random`, `date`, `encode`, `validate`, `color`, `format`, `convert`, `extra` o `extras`. También acepta nombres en español (`texto`, `matematicas`, `fechas`, `validar`, `colores`, `convertir`, etc.).
 - Ejemplos: `#say hola`, `#txtbesar hola mundo`, `#txtkecil HOLA`, `#mathjumlah 1 2 3`, `#mathprima 7`, `#randpassword16`, `#validemail correo@example.com`, `#base64encode hola`, `#sha256 texto`, `#formatjson {"a":1}`, `#convkmhm 5`, `#dateplus7`, `#txtpotong100 <texto>`, `#txtawal10 <texto>`, `#txtulang5 hola`, `#demorse .... --- .-.. .-`, `#hitungumur 1990-05-20`.
 
+## Registro de usuarios (`#registro` / `#perfil`)
+
+Sistema de registro básico con **nombre** y **edad** (`registro.json`, fuera de Git):
+
+- `#registro` en privado → flujo guiado: pregunta el nombre, luego la edad y guarda el perfil (escribí `cancelar` para salir).
+- `#registro <nombre> <edad>` → registro o actualización directa (funciona en grupo o privado). Ejemplo: `#registro Juan Pérez 25`.
+- `#perfil` → muestra nombre, edad y fecha de registro.
+- Cada vez que un usuario escribe al bot por privado se guarda su chat privado en `registro.json` (`dm`) para que, cuando se agregue la ciudad, solo quienes iniciaron el privado puedan recibir el aviso diario del clima o consultarlo por privado.
+- El perfil ya reserva el campo `city` para la próxima etapa (ciudad + clima).
+
 ## Activar / desactivar funciones (`#enable` / `#disable`)
 
 Sistema de interruptores por **grupo** o **global** (todo el bot) con selección mediante **listas** interactivas y banner (`media/features.jpg`):
@@ -357,6 +367,7 @@ Los comandos empiezan con `#` en esta versión. Algunos para probar:
 | `#pinterest <búsqueda>` | Busca imágenes en Pinterest y las envía juntas en un **álbum** (sin spam de mensajes) |
 | `#pinterest <enlace>` / `#pindl <enlace>` | Descarga la imagen de un pin de Pinterest (también acepta enlaces `pin.it`) |
 | `#tools1500 [grupo]` | Ayuda de las 1602 herramientas simples portadas de Deluxe Assistant (`.newbot/case.js`) |
+| `#registro` / `#perfil` | Registro básico de usuario: nombre y edad (guía paso a paso en privado o directo con `#registro Nombre Edad`) |
 | `#enable` / `#disable` | Activar o desactivar funciones del bot por **lista**, con alcance **grupo** o **global** (admin/dueño) |
 | `#features` | Ver el estado de funciones desactivadas en el grupo y globalmente |
 | `#groupinfo` | Muestra información del grupo (dentro de un grupo) |

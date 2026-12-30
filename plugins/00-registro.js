@@ -1,0 +1,224 @@
+import { loadRegistro, recordPrivateChat, saveUser } from "../lib/registro.js";
+
+const pending = new Map(); // key -> { step: "name"|"age", name?, at }
+const PENDING_TTL_MS = 5 * 60 * 1000;
+const NAME_RE = /^[\p{L}\p{M}][\p{L}\p{M}\s.'-]{1,39}$/u;
+
+function userPart(jid) {
+  return String(jid || "").split(":")[0].split("@")[0];
+}
+function senderKey(m) {
+  return userPart(m?.senderPn || m?.sender || m?.key?.participantAlt || m?.key?.participant || m?.key?.remoteJid);
+}
+function cleanName(raw) {
+  return String(raw || "").replace(/\s+/g, " ").trim();
+}
+function validName(name) {
+  const n = cleanName(name);
+  if (n.length < 2 || n.length > 40) return false;
+  if (!NAME_RE.test(n)) return false;
+  if (/^[\d\s.'-]+$/.test(n)) return false;
+  return true;
+}
+function parseAge(raw) {
+  const s = String(raw || "").trim();
+  if (!/^\d{1,3}$/.test(s)) return null;
+  const n = Number(s);
+  if (!Number.isInteger(n) || n < 5 || n > 120) return null;
+  return n;
+}
+function fmtDate(ms) {
+  try {
+    return new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+  } catch {
+    return "—";
+  }
+}
+function profileText(user) {
+  if (!user) return "Todavía no estás registrado.\nUsá *#registro* para crear tu perfil.";
+  return [
+    "*⌜ Perfil de usuario ⌟*",
+    "",
+    "👤 *Nombre:* " + user.name,
+    "🎂 *Edad:* " + user.age + " años",
+    "📅 *Registrado:* " + fmtDate(user.registeredAt),
+    "",
+    "_Para actualizar tus datos:_ `#registro Nombre Edad`",
+    "_Próximamente: ciudad y aviso diario del clima por privado._"
+  ].join("\n");
+}
+function usageText(prefix) {
+  return [
+    "*📝 Registro*",
+    "",
+    "• `" + prefix + "registro Nombre Edad` — registrarte directo (ej: `" + prefix + "registro Juan Pérez 25`)",
+    "• `" + prefix + "registro` — registro guiado paso a paso (en privado)",
+    "• `" + prefix + "perfil` — ver tus datos",
+    "",
+    "Solo pedimos *nombre* y *edad* por ahora; la ciudad se agregará después."
+  ].join("\n");
+}
+function parseDirect(input) {
+  const text = String(input || "").trim();
+  if (!text) return null;
+  const m = text.match(/^(.*?)[\s,]+(\d{1,3})\s*(?:años?|anos?)?$/i);
+  if (!m) return null;
+  return { name: cleanName(m[1]), age: Number(m[2]) };
+}
+function dmChatFor(ctx, key) {
+  const state = loadRegistro(ctx.config?.baseDir || ".");
+  return state.dm?.[key]?.chat || (!ctx.isGroup ? ctx.m.chat : null);
+}
+function registerUser(ctx, key, name, age) {
+  const baseDir = ctx.config?.baseDir || ".";
+  const jid = ctx.m.senderPn || ctx.m.sender || key + "@s.whatsapp.net";
+  const dmChat = dmChatFor(ctx, key);
+  const user = saveUser(baseDir, key, {
+    jid,
+    name,
+    age,
+    ...(dmChat ? { dmChat } : {})
+  });
+  return user;
+}
+
+export default {
+  name: "registro",
+  commands: ["registro", "perfil"],
+  aliases: ["registrar", "register", "reg", "misdatos"],
+  category: "general",
+  description: "Registro básico de usuarios: nombre y edad con perfil personal",
+  usage: "registro | registro <nombre> <edad> | perfil",
+  cooldownMs: 0,
+  timeoutMs: 20000,
+  async before(ctx) {
+    try {
+      const { m, isGroup, config } = ctx;
+      if (!m || !m.sender) return false;
+      const key = senderKey(m);
+      if (!key) return false;
+      const baseDir = config?.baseDir || ".";
+      // Guardar el chat privado cuando el usuario escribe primero al bot en privado.
+      if (!isGroup && m.chat) {
+        recordPrivateChat(baseDir, {
+          key,
+          jid: m.senderPn || m.sender,
+          chat: m.chat,
+          pushName: m.pushName
+        });
+      }
+      if (isGroup) return false;
+      const session = pending.get(key);
+      if (!session) return false;
+      if (Date.now() - session.at > PENDING_TTL_MS) {
+        pending.delete(key);
+        return false;
+      }
+      const text = String(m.text || "").trim();
+      if (!text) return false;
+      const prefixes = [...(config?.prefix || ["#"]), "$"];
+      if (prefixes.some((p) => p && text.startsWith(p))) {
+        pending.delete(key);
+        return false;
+      }
+      if (/^(cancelar|salir|cancel)$/i.test(text)) {
+        pending.delete(key);
+        await m.reply("❌ Registro cancelado.");
+        return true;
+      }
+      if (session.step === "name") {
+        const name = cleanName(text);
+        if (!validName(name)) {
+          await m.reply("❌ Nombre inválido. Escribí solo tu nombre (2 a 40 letras).\nEjemplo: *Juan Pérez*\n_(o escribí *cancelar* para salir)_");
+          return true;
+        }
+        session.name = name;
+        session.step = "age";
+        session.at = Date.now();
+        pending.set(key, session);
+        await m.reply("¡Gracias, *" + name + "*! 👋\nAhora escribí tu *edad* (número entre 5 y 120):");
+        return true;
+      }
+      if (session.step === "age") {
+        const age = parseAge(text);
+        if (age === null) {
+          await m.reply("❌ Edad inválida. Escribí solo un número entre 5 y 120.\nEjemplo: *25*\n_(o escribí *cancelar* para salir)_");
+          return true;
+        }
+        pending.delete(key);
+        const user = registerUser(ctx, key, session.name, age);
+        await m.reply("✅ *¡Registro completado!*\n\n" + profileText(user));
+        return true;
+      }
+    } catch (e) {
+      console.log("REGISTRO-BEFORE-ERROR:" + (e?.message || e));
+    }
+    return false;
+  },
+  async run(ctx) {
+    const { m, argv, command, isGroup, usedPrefix, config } = ctx;
+    const prefix = usedPrefix || "#";
+    const cmd = String(command || m.command || "").toLowerCase();
+    const baseDir = config?.baseDir || ".";
+    const key = senderKey(m);
+    const input = String(ctx.args ?? (Array.isArray(argv) ? argv.join(" ") : "")).trim();
+    try {
+      if (!key) {
+        await m.reply("No pude identificar tu usuario. Intentá de nuevo.");
+        return;
+      }
+      if (cmd === "perfil" || cmd === "misdatos") {
+        const state = loadRegistro(baseDir);
+        await m.reply(profileText(state.users?.[key] || null));
+        return;
+      }
+      // Comando #registro
+      const low = input.toLowerCase();
+      if (!input || ["ver", "perfil", "estado"].includes(low)) {
+        const state = loadRegistro(baseDir);
+        const existing = state.users?.[key];
+        if (existing) {
+          await m.reply(profileText(existing));
+          return;
+        }
+        if (!isGroup) {
+          pending.set(key, { step: "name", at: Date.now() });
+          await m.reply(
+            "📝 *Registro de usuario*\n\n" +
+            "Te voy a pedir tu *nombre* y *edad* (solo eso por ahora).\n" +
+            "_Escribí *cancelar* para salir._\n\n" +
+            "¿Cuál es tu *nombre*?"
+          );
+          return;
+        }
+        await m.reply(usageText(prefix));
+        return;
+      }
+      if (low === "cancelar" || low === "salir") {
+        pending.delete(key);
+        await m.reply("❌ Registro cancelado.");
+        return;
+      }
+      const parsed = parseDirect(input);
+      if (!parsed) {
+        await m.reply("Uso: `" + prefix + "registro Nombre Edad`\nEjemplo: `" + prefix + "registro Juan Pérez 25`");
+        return;
+      }
+      if (!validName(parsed.name)) {
+        await m.reply("❌ Nombre inválido. Escribí tu nombre (2 a 40 letras) antes de la edad.\nEjemplo: `" + prefix + "registro Juan Pérez 25`");
+        return;
+      }
+      const age = parseAge(String(parsed.age));
+      if (age === null) {
+        await m.reply("❌ Edad inválida. Debe ser un número entre 5 y 120.\nEjemplo: `" + prefix + "registro Juan Pérez 25`");
+        return;
+      }
+      pending.delete(key);
+      const user = registerUser(ctx, key, parsed.name, age);
+      await m.reply("✅ *¡Registro guardado!*\n\n" + profileText(user));
+    } catch (e) {
+      console.log("REGISTRO-ERROR:" + cmd + " " + (e?.message || e));
+      await m.reply("⚠️ Error en el registro: " + e.message);
+    }
+  }
+};
