@@ -1382,11 +1382,13 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
       return;
     }
 
-    // Cooldown por plugin + usuario.
+    // Cooldown por plugin + usuario. Las respuestas de botones/listas no se
+    // descartan por cooldown (p. ej. tocar "Audio" justo después de #play).
+    const isButtonReply = Boolean(inner.templateButtonReplyMessage || inner.buttonsResponseMessage || inner.listResponseMessage || inner.interactiveResponseMessage);
     const cd = Number(plugin.cooldownMs) || 0;
     const cdKey = plugin.name + "|" + userPart(ident.sender);
     const now = Date.now();
-    if (cd > 0) {
+    if (cd > 0 && !isButtonReply) {
       const last = cooldownMap.get(cdKey) || 0;
       if (now - last < cd) return;
       cooldownMap.set(cdKey, now);

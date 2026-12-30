@@ -1242,7 +1242,7 @@ export default {
   category: "download",
   description: "Descarga audio/video de YouTube y reproduce desde una búsqueda",
   usage: "yta <enlace> | ytv <enlace> | play <título>",
-  cooldownMs: 5000,
+  cooldownMs: 1500,
   timeoutMs: 240000,
   async run({ m, args, fetch, signal, config, usedPrefix, client }) {
     const command = String(m.command || "").toLowerCase();
