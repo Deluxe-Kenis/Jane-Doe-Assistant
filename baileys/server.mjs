@@ -133,7 +133,10 @@ export async function loadPlugins(baseDir, config, log = console.log, instanceTa
       seenCommands.set(name, p);
     }
     plugins.push(p);
-    log("PLUGIN-LOADED:" + p.name + (p.commands.length ? " (" + p.commands.join(",") + ")" : ""));
+    const cmdSummary = p.commands.length > 30
+      ? " (" + p.commands.length + " comandos)"
+      : (p.commands.length ? " (" + p.commands.join(",") + ")" : "");
+    log("PLUGIN-LOADED:" + p.name + cmdSummary);
   }
   return plugins;
 }

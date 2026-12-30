@@ -727,6 +727,16 @@ export default {
         map.get(target).push(p);
       }
     }
+    // Incluir plugins ocultos del menú (p. ej. las herramientas masivas) en la meta.
+    for (const p of registry.plugins || []) {
+      if (!p || !p.hidden || !Array.isArray(p.commands) || !p.commands.length) continue;
+      const key = String(p.name || p.commands[0] || "") + "|" + p.commands.join(",");
+      if (seenPlugins.has(key)) continue;
+      seenPlugins.add(key);
+      const target = vgroup(p) || p.category || "general";
+      if (!map.has(target)) map.set(target, []);
+      map.get(target).push(p);
+    }
     const categoriesAll = Array.from(map.keys()).filter((c) => (map.get(c) || []).length > 0);
     const catRows = [];
     const seen = new Set();
