@@ -1,4 +1,5 @@
 import { loadRegistro, recordPrivateChat, saveUser } from "../lib/registro.js";
+import { drawRegisterCanvas, renderRegisterImage } from "../lib/registro-card.js";
 
 const pending = new Map(); // key -> { step: "name"|"age", name?, at }
 const PENDING_TTL_MS = 5 * 60 * 1000;
@@ -81,6 +82,80 @@ function registerUser(ctx, key, name, age) {
   });
   return user;
 }
+async function sendRegisterCard(ctx, card, opts = {}) {
+  const { m, config, signal } = ctx;
+  const baseDir = config?.baseDir || ".";
+  const botName = config?.bot?.name || "Jane Doe Assistant";
+  const body = String(opts.body || "");
+  const buttons = Array.isArray(opts.buttons) ? opts.buttons : [];
+  const title = opts.title || "Registro";
+  const footer = opts.footer || botName;
+  let bytes = null;
+  try {
+    const cv = drawRegisterCanvas({ mode: "profile", botName, ...card });
+    bytes = await renderRegisterImage(cv, baseDir, signal);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    console.log("REGISTRO-CANVAS-ERROR:" + (e?.message || e));
+  }
+  if (bytes && buttons.length) {
+    try {
+      await m.buttons({
+        media: bytes,
+        title,
+        ...(opts.subtitle ? { subtitle: opts.subtitle } : {}),
+        footer,
+        body,
+        buttons
+      });
+      return;
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      console.log("REGISTRO-BUTTONS-ERROR:" + (e?.message || e));
+    }
+  }
+  if (bytes) {
+    try {
+      await m.reply({
+        type: "image",
+        media: bytes,
+        mimetype: "image/jpeg",
+        caption: body
+      });
+      return;
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      console.log("REGISTRO-IMAGE-ERROR:" + (e?.message || e));
+    }
+  }
+  if (buttons.length) {
+    try {
+      await m.buttons({
+        title,
+        ...(opts.subtitle ? { subtitle: opts.subtitle } : {}),
+        footer,
+        body,
+        buttons
+      });
+      return;
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      console.log("REGISTRO-BUTTONS-TEXT-ERROR:" + (e?.message || e));
+    }
+  }
+  await m.reply(body || opts.fallbackText || "Registro");
+}
+function cardData(user) {
+  return {
+    mode: "profile",
+    name: user?.name || "",
+    age: user?.age || "",
+    registeredAt: user?.registeredAt || 0
+  };
+}
+const BTN_PERFIL = { type: "quick_reply", display_text: "👤 Mi perfil", id: "#perfil" };
+const BTN_MENU = { type: "quick_reply", display_text: "🏠 Menú", id: "#menu" };
+const BTN_CANCELAR = { type: "quick_reply", display_text: "❌ Cancelar", id: "#registro cancelar" };
 
 export default {
   name: "registro",
@@ -136,7 +211,19 @@ export default {
         session.step = "age";
         session.at = Date.now();
         pending.set(key, session);
-        await m.reply("¡Gracias, *" + name + "*! 👋\nAhora escribí tu *edad* (número entre 5 y 120):");
+        await sendRegisterCard({ ...ctx, m, config, signal: ctx.signal }, {
+          mode: "age",
+          name,
+          age: ""
+        }, {
+          title: "Registro de usuario",
+          subtitle: "Paso 2 de 2 · Edad",
+          body: "¡Gracias, *" + name + "*! 👋\nAhora escribí tu *edad* (número entre 5 y 120):\n_Escribí *cancelar* para salir._",
+          buttons: [
+            { type: "quick_reply", display_text: "↩️ Cambiar nombre", id: "#registro" },
+            BTN_CANCELAR
+          ]
+        });
         return true;
       }
       if (session.step === "age") {
@@ -147,7 +234,15 @@ export default {
         }
         pending.delete(key);
         const user = registerUser(ctx, key, session.name, age);
-        await m.reply("✅ *¡Registro completado!*\n\n" + profileText(user));
+        await sendRegisterCard({ ...ctx, m, config, signal: ctx.signal }, {
+          mode: "done",
+          ...cardData(user)
+        }, {
+          title: "Registro completado",
+          subtitle: "Perfil guardado",
+          body: "✅ *¡Registro completado!*\n\n" + profileText(user),
+          buttons: [BTN_PERFIL, BTN_MENU]
+        });
         return true;
       }
     } catch (e) {
@@ -169,7 +264,25 @@ export default {
       }
       if (cmd === "perfil" || cmd === "misdatos") {
         const state = loadRegistro(baseDir);
-        await m.reply(profileText(state.users?.[key] || null));
+        const existing = state.users?.[key];
+        if (!existing) {
+          await sendRegisterCard(ctx, { mode: "name", name: "", age: "" }, {
+            title: "Registro de usuario",
+            subtitle: "Sin registro",
+            body: "Todavía no estás registrado.\nUsá *#registro* para crear tu perfil.",
+            buttons: [
+              { type: "quick_reply", display_text: "📝 Registrarme", id: "#registro" },
+              BTN_MENU
+            ]
+          });
+          return;
+        }
+        await sendRegisterCard(ctx, cardData(existing), {
+          title: "Mi perfil",
+          subtitle: "Perfil de usuario",
+          body: profileText(existing),
+          buttons: [BTN_MENU]
+        });
         return;
       }
       // Comando #registro
@@ -178,17 +291,26 @@ export default {
         const state = loadRegistro(baseDir);
         const existing = state.users?.[key];
         if (existing) {
-          await m.reply(profileText(existing));
+          await sendRegisterCard(ctx, cardData(existing), {
+            title: "Mi perfil",
+            subtitle: "Perfil de usuario",
+            body: profileText(existing),
+            buttons: [BTN_MENU]
+          });
           return;
         }
         if (!isGroup) {
           pending.set(key, { step: "name", at: Date.now() });
-          await m.reply(
-            "📝 *Registro de usuario*\n\n" +
-            "Te voy a pedir tu *nombre* y *edad* (solo eso por ahora).\n" +
-            "_Escribí *cancelar* para salir._\n\n" +
-            "¿Cuál es tu *nombre*?"
-          );
+          await sendRegisterCard(ctx, { mode: "name", name: "", age: "" }, {
+            title: "Registro de usuario",
+            subtitle: "Paso 1 de 2 · Nombre",
+            body:
+              "📝 *Registro de usuario*\n\n" +
+              "Te voy a pedir tu *nombre* y *edad* (solo eso por ahora).\n" +
+              "_Escribí *cancelar* para salir._\n\n" +
+              "¿Cuál es tu *nombre*?",
+            buttons: [BTN_CANCELAR, BTN_MENU]
+          });
           return;
         }
         await m.reply(usageText(prefix));
@@ -215,7 +337,15 @@ export default {
       }
       pending.delete(key);
       const user = registerUser(ctx, key, parsed.name, age);
-      await m.reply("✅ *¡Registro guardado!*\n\n" + profileText(user));
+      await sendRegisterCard(ctx, {
+        mode: "done",
+        ...cardData(user)
+      }, {
+        title: "Registro guardado",
+        subtitle: "Perfil actualizado",
+        body: "✅ *¡Registro guardado!*\n\n" + profileText(user),
+        buttons: [BTN_PERFIL, BTN_MENU]
+      });
     } catch (e) {
       console.log("REGISTRO-ERROR:" + cmd + " " + (e?.message || e));
       await m.reply("⚠️ Error en el registro: " + e.message);

@@ -123,7 +123,7 @@ Se portaron y adaptaron los **1.602 comandos simples** de `case.js` de `/storage
 
 ## Registro de usuarios (`#registro` / `#perfil`)
 
-Sistema de registro básico con **nombre** y **edad** (`registro.json`, fuera de Git):
+Sistema de registro básico con **nombre** y **edad** (`registro.json`, fuera de Git). Cada paso y el perfil se envían como **tarjeta canvas liquid glass** generada por `lib/registro-card.js` (con botones interactivos y fallback a texto):
 
 - `#registro` en privado → flujo guiado: pregunta el nombre, luego la edad y guarda el perfil (escribí `cancelar` para salir).
 - `#registro <nombre> <edad>` → registro o actualización directa (funciona en grupo o privado). Ejemplo: `#registro Juan Pérez 25`.
