@@ -113,6 +113,14 @@ Cada **chat** (grupo o privado) activa o desactiva estas funciones por separado;
 
 `youtubeMode` puede ser `"audio"` (por defecto, envía el audio con su portada) o `"video"` (envía el video).
 
+## Herramientas simples portadas de Deluxe Assistant (`.newbot`)
+
+Se portaron y adaptaron los **1.602 comandos simples** de `case.js` de `/storage/emulated/0/.newbot/` (texto, matemáticas, fechas/horas, aleatorios/contraseñas, codificación/hashes, validaciones, colores, formato JSON/CSV, conversiones de unidades y 1.100 variantes extra). Funcionan con el prefijo `#` y están ocultos del menú para no saturarlo (no aparecen como 1.600 filas).
+
+- `#tools1500` → ayuda general con grupos y ejemplos.
+- `#tools1500 <grupo>` → lista los comandos de un grupo: `text`, `math`, `random`, `date`, `encode`, `validate`, `color`, `format`, `convert`, `extra` o `extras`. También acepta nombres en español (`texto`, `matematicas`, `fechas`, `validar`, `colores`, `convertir`, etc.).
+- Ejemplos: `#say hola`, `#txtbesar hola mundo`, `#txtkecil HOLA`, `#mathjumlah 1 2 3`, `#mathprima 7`, `#randpassword16`, `#validemail correo@example.com`, `#base64encode hola`, `#sha256 texto`, `#formatjson {"a":1}`, `#convkmhm 5`, `#dateplus7`, `#txtpotong100 <texto>`, `#txtawal10 <texto>`, `#txtulang5 hola`, `#demorse .... --- .-.. .-`, `#hitungumur 1990-05-20`.
+
 ## Advertencias para miembros (warns)
 
 Sistema de moderación para grupos; los datos se guardan por grupo y miembro en `warns.json`.
@@ -323,6 +331,7 @@ Los comandos empiezan con `#` en esta versión. Algunos para probar:
 | `#waifu` / `#neko` / `#loli` / `#tomboy` / `#femboy` / `#animefoto` | Imágenes aleatorias de anime por categoría con botón **⏭️ Siguiente** (`#menu anime` también muestra una imagen aleatoria con ese botón) |
 | `#pinterest <búsqueda>` | Busca imágenes en Pinterest y las envía juntas en un **álbum** (sin spam de mensajes) |
 | `#pinterest <enlace>` / `#pindl <enlace>` | Descarga la imagen de un pin de Pinterest (también acepta enlaces `pin.it`) |
+| `#tools1500 [grupo]` | Ayuda de las 1602 herramientas simples portadas de Deluxe Assistant (`.newbot/case.js`) |
 | `#groupinfo` | Muestra información del grupo (dentro de un grupo) |
 
 Escribe `#menu <comando>` para ver la ayuda de un comando, por ejemplo `#menu ping`.
