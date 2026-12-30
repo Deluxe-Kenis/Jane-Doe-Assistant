@@ -527,6 +527,7 @@ Los componentes de terceros conservan sus propias licencias: MBJS/libmochiberry 
 - **General:** `#menu`, `#help`, `#allmenu`, `#upload`, `#subir`
 - **Información:** `#ping`, `#speed`, `#goalcmd`, `#owner`, `#creator`
 - **Grupo:** `#welcome` / `#bienvenida`, `#goodbye` / `#despedida`, `#setwelcome`, `#setgoodbye`, `#saludar`, `#testwelcome` / `#testbienvenida`, `#testgoodbye` / `#testdespedida`, `#antilink`, `#tagall` / `#todos`, `#tagadmins`, `#linkgrupo` / `#link`, `#reglas`, `#kick`, `#promote`, `#demote`, `#add`, `#groupinfo`, `#ginfo`
+- El canvas de **bienvenida/despedida** y `#testwelcome` / `#testgoodbye` muestra una burbuja con la **foto de perfil** del miembro (o su inicial si no tiene foto).
 - **Logos:** `#logos` (lista), `#matrix`, `#candy`, `#crystal`, `#chrome`, `#neon`, `#blue3d`, `#marble`, `#pearl`, `#glass`, `#reflect`, `#thunder`, `#pokemon`, `#naruto`, `#metal`, `#shadow` (TextPro), `#comic`, `#dball`, `#silver`, `#eneon`, `#glitch`, `#pavement` (Ephoto360)
 - **Anime:** `#anime <nombre>`, `#animeinfo <slug>`, `#animeeps <slug> [página]`, `#animeep <slug> <ep>`, `#animelatest`, `#jkanime <nombre>`, `#jkep <slug> <ep>`
 - **Juegos:** `#ppt`, `#adivina`, `#ahorcado`, `#trivia`, `#verdad`, `#reto`, `#8ball`, `#ship`, `#sorteo`

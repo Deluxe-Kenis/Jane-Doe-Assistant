@@ -534,6 +534,25 @@ function drawVectorText(cv, text, x, y, size, color, opts = {}) {
   return Math.round(cx - unit + radius);
 }
 
+function drawAvatarPhotoBubble(cv, cx, cy, r, avatar, accent) {
+  const aw = avatar.w, ah = avatar.h, apx = avatar.px;
+  for (let yy = -r; yy <= r; yy++) {
+    for (let xx = -r; xx <= r; xx++) {
+      const d = Math.sqrt(xx * xx + yy * yy);
+      const cov = Math.max(0, Math.min(1, r + 0.6 - d));
+      if (cov <= 0) continue;
+      const u = Math.max(0, Math.min(1, (xx + r) / (2 * r)));
+      const v = Math.max(0, Math.min(1, (yy + r) / (2 * r)));
+      const sx = Math.min(aw - 1, Math.floor(u * aw));
+      const sy = Math.min(ah - 1, Math.floor(v * ah));
+      const i = (sy * aw + sx) * 3;
+      cv.set(cx + xx, cy + yy, [apx[i], apx[i + 1], apx[i + 2]], cov);
+    }
+  }
+  ring(cv, cx, cy, r + 1, [255, 255, 255], 3, 0.95);
+  ring(cv, cx, cy, r + 6, accent, 4, 0.9);
+}
+
 function drawWelcomeCanvas(data) {
   const W = 960, H = 540;
   const C = {
@@ -615,12 +634,16 @@ function drawWelcomeCanvas(data) {
   // Divisor
   cv.rect(600, 116, 1, 184, C.slate, 0.12);
 
-  // Avatar circular con inicial
+  // Burbuja con foto de perfil o inicial
   const initial = cleanText(data.initial || (who[0] || "?")).slice(0, 1) || "?";
   glassPanel(cv, glassBg, 700, 116, 172, 172, 86, { alpha: 0.38 });
-  const avSize = 78;
-  const avW = vectorTextWidth(initial, avSize);
-  drawVectorText(cv, initial, Math.round(786 - avW / 2), Math.round(180 - avSize * 0.58), avSize, accent);
+  if (data.avatar && data.avatar.px) {
+    drawAvatarPhotoBubble(cv, 786, 202, 72, data.avatar, accent);
+  } else {
+    const avSize = 78;
+    const avW = vectorTextWidth(initial, avSize);
+    drawVectorText(cv, initial, Math.round(786 - avW / 2), Math.round(180 - avSize * 0.58), avSize, accent);
+  }
   cv.textCenter("MIEMBROS: " + data.memberCount, 786, 292, 2, C.sub);
 
   // Tarjetas inferiores
@@ -724,6 +747,108 @@ function readFileBytes(path, size) {
   } finally { file.close(); }
 }
 
+const AVATAR_SIZE = 160;
+
+function avatarToBytes(value) {
+  if (!value) return null;
+  if (value instanceof Uint8Array) return value;
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (Array.isArray(value)) return Uint8Array.from(value);
+  return null;
+}
+
+function writeAvatarBytes(path, bytes) {
+  const file = std.open(path, "wb");
+  if (!file) throw new Error("no se pudo abrir el temporal del avatar");
+  try {
+    file.write(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  } finally {
+    file.close();
+  }
+}
+
+async function convertAvatarRaw(inPath, outPath, dir, size, signal) {
+  const exitPath = dir + "/av.exit";
+  const errPath = dir + "/av.err";
+  const filter = "scale=" + size + ":" + size + ":force_original_aspect_ratio=increase,crop=" + size + ":" + size;
+  const script = "command -v ffmpeg >/dev/null 2>&1 || exit 127; ffmpeg -v error -y -i \"$1\" -vf \"" + filter + "\" -frames:v 1 -f rawvideo -pix_fmt rgb24 \"$2\" 2>\"$3\"";
+  const args = [inPath, outPath, errPath, exitPath].map(shellQuote).join(" ");
+  const wrapper = "sh -c '(" + script + "); echo $? > \"$4\"' _ " + args + " >/dev/null 2>&1 &";
+  const proc = std.popen(wrapper, "r");
+  if (!proc) throw new Error("no se pudo iniciar la conversión del avatar");
+  proc.readAsString();
+  proc.close();
+  const deadline = Date.now() + 15000;
+  let raw = null;
+  while (Date.now() < deadline) {
+    if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error("cancelado");
+    raw = std.loadFile(exitPath);
+    if (raw != null && String(raw).trim() !== "") break;
+    raw = null;
+    await sleep(60);
+  }
+  if (raw == null) throw new Error("tiempo agotado convirtiendo el avatar");
+  const code = Number.parseInt(String(raw).trim(), 10);
+  if (code === 127) throw new Error("falta ffmpeg para el avatar");
+  if (code !== 0) throw new Error("ffmpeg avatar falló (código " + code + ")");
+}
+
+async function decodeAvatarCanvas(bytes, baseDir, signal) {
+  let dir = null;
+  try {
+    dir = makeTempDir(baseDir);
+    const inPath = dir + "/avatar.in";
+    const rawPath = dir + "/avatar.rgb";
+    writeAvatarBytes(inPath, bytes);
+    await convertAvatarRaw(inPath, rawPath, dir, AVATAR_SIZE, signal);
+    const [st] = os.stat(rawPath);
+    if (!st || st.size !== AVATAR_SIZE * AVATAR_SIZE * 3) throw new Error("avatar con tamaño inesperado");
+    const raw = readFileBytes(rawPath, st.size);
+    const canvas = new Canvas(AVATAR_SIZE, AVATAR_SIZE);
+    canvas.px.set(raw);
+    return canvas;
+  } finally {
+    if (dir) {
+      for (const n of ["avatar.in", "avatar.rgb", "av.exit", "av.err"]) os.remove(dir + "/" + n);
+      os.remove(dir);
+    }
+  }
+}
+
+const AVATAR_TTL_MS = 10 * 60 * 1000;
+const AVATAR_FAIL_TTL_MS = 2 * 60 * 1000;
+const welcomeAvatarCache = new Map();
+async function resolveWelcomeAvatar(ctx, jid) {
+  const getter = ctx?.getProfilePicture || ctx?.client?.getProfilePicture;
+  if (typeof getter !== "function" || !jid) return null;
+  const key = String(jid);
+  const now = Date.now();
+  const cached = welcomeAvatarCache.get(key);
+  if (cached) {
+    if (cached.bytes && now - cached.at < AVATAR_TTL_MS) return cached.bytes;
+    if (!cached.bytes && now - cached.at < AVATAR_FAIL_TTL_MS) return null;
+  }
+  try {
+    const res = await getter(key);
+    const bytes = avatarToBytes(res && res.bytes);
+    if (bytes && bytes.length > 64) {
+      welcomeAvatarCache.set(key, { bytes, at: now });
+      if (welcomeAvatarCache.size > 80) {
+        const oldest = welcomeAvatarCache.keys().next().value;
+        if (oldest !== undefined) welcomeAvatarCache.delete(oldest);
+      }
+      return bytes;
+    }
+    welcomeAvatarCache.set(key, { bytes: null, at: now });
+    return null;
+  } catch (e) {
+    console.log("WELCOME-AVATAR-FETCH-ERROR:" + (e?.message || e));
+    welcomeAvatarCache.set(key, { bytes: null, at: now });
+    return null;
+  }
+}
+
 async function makeWelcomeImage(baseDir, data, signal) {
   const dir = makeTempDir(baseDir);
   const ppm = dir + "/welcome.ppm";
@@ -731,7 +856,17 @@ async function makeWelcomeImage(baseDir, data, signal) {
   const exit = dir + "/ff.exit";
   const err = dir + "/ff.err";
   try {
-    const cv = drawWelcomeCanvas(data);
+    let avatar = null;
+    const avatarBytes = avatarToBytes(data.avatarBytes);
+    if (avatarBytes && avatarBytes.length) {
+      try {
+        avatar = await decodeAvatarCanvas(avatarBytes, baseDir, signal);
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        console.log("WELCOME-AVATAR-ERROR:" + (e?.message || e));
+      }
+    }
+    const cv = drawWelcomeCanvas({ ...data, avatar });
     writePpm(ppm, cv);
     const script = "command -v ffmpeg >/dev/null 2>&1 || exit 127; ffmpeg -v error -y -i \"$1\" -q:v 4 \"$2\" 2>\"$3\"";
     const args = [ppm, jpg, err, exit].map(shellQuote).join(" ");
@@ -821,6 +956,7 @@ async function sendWelcomeCard(ctx, opts) {
     const time = now.toISOString().slice(11, 16) + " UTC";
     const firstName = shown[0].label || userPart(shown[0].jid);
     const namesTitle = shown.length > 1 ? firstName + " Y " + shown.length + " MAS" : firstName;
+    const avatarBytes = await resolveWelcomeAvatar(ctx, shown[0]?.jid);
 
     let imageBytes = null;
     try {
@@ -829,6 +965,7 @@ async function sendWelcomeCard(ctx, opts) {
         namesTitle, initial: firstName[0] || "?",
         groupName, groupShort: groupName,
         memberCount, time,
+        avatarBytes,
         message: kind === "welcome" ? "DISFRUTA TU ESTANCIA EN EL GRUPO" : "GRACIAS POR HABER ESTADO"
       }, ctx.signal);
     } catch (e) {
