@@ -1,5 +1,6 @@
 import * as os from "mbjs:os";
 import * as std from "mbjs:std";
+import { weatherByCity } from "../lib/google-weather.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const q = (p) => "'" + String(p).replace(/'/g, "'\\''") + "'";
@@ -261,9 +262,37 @@ function calcEval(expr) {
   if (!Number.isFinite(v)) throw new Error("resultado inválido");
   return v;
 }
-async function cmdClima(ctx, input) {
+function weatherEmoji(type) {
+  switch (String(type || "")) {
+    case "CLEAR": return "☀️";
+    case "SUNNY": return "🌤️";
+    case "PARTLY_CLOUDY": return "⛅";
+    case "CLOUDY": return "☁️";
+    case "FOG": case "MIST": return "🌫️";
+    case "RAIN": case "LIGHT_RAIN": case "HEAVY_RAIN": return "🌧️";
+    case "THUNDERSTORM": return "⛈️";
+    case "SNOW": case "LIGHT_SNOW": case "HEAVY_SNOW": case "SLEET": return "❄️";
+    case "WINDY": return "💨";
+    default: return "🌡️";
+  }
+}
+function fmtWeather1(n) {
+  return n === null || n === undefined || !Number.isFinite(Number(n)) ? "-" : Number(n).toFixed(1);
+}
+function fmtUtcHour(iso) {
+  try { return new Date(iso).toISOString().slice(11, 16) + " UTC"; } catch { return "-"; }
+}
+function fmtDayMonth(dateStr) {
+  const m = String(dateStr || "").match(/^\d{4}-(\d{2})-(\d{2})$/);
+  return m ? m[2] + "/" + m[1] : (dateStr || "-");
+}
+function fmtNowUtc(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "-";
+  return d.toISOString().slice(11, 16) + " UTC";
+}
+async function cmdClimaWttrFallback(ctx, city) {
   const { m, fetch, signal } = ctx;
-  const city = input || "Buenos Aires";
   const url = "https://wttr.in/" + encodeURIComponent(city) + "?format=j1&lang=es";
   const data = JSON.parse(await fetchText(fetch, signal, url, { maxBytes: 512 * 1024, timeoutMs: 30000, headers: { "user-agent": "curl", accept: "application/json" } }));
   const c = data?.current_condition?.[0];
@@ -281,6 +310,74 @@ async function cmdClima(ctx, input) {
     "*Presión:* " + c.pressure + " hPa",
     "*Visibilidad:* " + c.visibility + " km"
   ].join("\n"));
+}
+async function cmdClima(ctx, input) {
+  const { m, fetch, signal } = ctx;
+  const parts = String(input || "").trim().split(/\s+/).filter(Boolean);
+  let mode = "full";
+  const maybeOpt = (parts[parts.length - 1] || "").toLowerCase();
+  if (["ahora", "actual", "now"].includes(maybeOpt)) { mode = "now"; parts.pop(); }
+  else if (["horas", "horario", "hourly", "hours"].includes(maybeOpt)) { mode = "hourly"; parts.pop(); }
+  else if (["dias", "días", "pronostico", "pronóstico", "daily", "days"].includes(maybeOpt)) { mode = "daily"; parts.pop(); }
+  const city = parts.join(" ").trim() || "Buenos Aires";
+  let data;
+  try {
+    data = await weatherByCity(fetch, signal, city, { language: "es" });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    if (e?.code === "LOCATION_NOT_FOUND") {
+      await m.reply("🔍 No se encontró la ubicación *" + city + "*.\nProbá con otro nombre, por ejemplo: `#clima Buenos Aires` o `#clima Madrid, España`.");
+      return;
+    }
+    console.log("CLIMA-GOOGLE-ERROR:" + (e?.message || e));
+    return await cmdClimaWttrFallback(ctx, city);
+  }
+  const cur = data.current;
+  const place = data.location?.name || city;
+  const lines = ["*🌤️ Clima · " + place + "*"];
+  if (data.provider) lines.push("_" + data.provider + "_");
+  lines.push("");
+  if (cur) {
+    const f = cur.temperatureF != null ? " (" + fmtWeather1(cur.temperatureF) + "°F)" : "";
+    lines.push(weatherEmoji(cur.condition?.type) + " *Ahora:* " + fmtWeather1(cur.temperatureC) + "°C" + f + " · " + (cur.condition?.label || "—"));
+    if (cur.precipitationChance != null) lines.push("💧 *Prob. de precipitación:* " + cur.precipitationChance + "%");
+    if (cur.uvIndex != null) lines.push("🔆 *Índice UV:* " + cur.uvIndex);
+    if (cur.updatedAt) lines.push("🕒 *Actualizado:* " + fmtNowUtc(cur.updatedAt));
+  }
+  if (mode === "full" || mode === "hourly") {
+    const minTime = Date.now() - 30 * 60 * 1000;
+    const hours = (data.hourly || [])
+      .filter((h) => !h.time || new Date(h.time).getTime() >= minTime)
+      .slice(0, mode === "hourly" ? 12 : 6);
+    if (hours.length) {
+      lines.push("", "*⏱️ Próximas horas (UTC):*");
+      for (const h of hours) {
+        const cond = h.condition?.label || "—";
+        const rain = h.precipitationChance != null ? " · 💧" + h.precipitationChance + "%" : "";
+        lines.push("• " + fmtUtcHour(h.time) + " · " + fmtWeather1(h.temperatureC) + "°C · " + weatherEmoji(h.condition?.type) + " " + cond + rain);
+      }
+    }
+  }
+  if (mode === "full" || mode === "daily") {
+    const days = (data.daily || []).slice(0, mode === "daily" ? 7 : 5);
+    if (days.length) {
+      lines.push("", "*📅 Próximos días:*");
+      for (const d of days) {
+        const cond = d.condition?.label || "—";
+        const rain = d.precipitationChance != null ? " · 💧" + d.precipitationChance + "%" : "";
+        const uv = d.maxUvIndex != null ? " · UV " + d.maxUvIndex : "";
+        lines.push("• " + fmtDayMonth(d.date) + " · " + weatherEmoji(d.condition?.type) + " " + cond + " · " + fmtWeather1(d.highC) + "° / " + fmtWeather1(d.lowC) + "°C" + rain + uv);
+      }
+    }
+  }
+  if (data.alert) {
+    const a = data.alert;
+    const title = String(a.title || a.detail?.headline || "Alerta meteorológica").slice(0, 120);
+    const summary = String(a.summary || a.detail?.description || "").slice(0, 220);
+    lines.push("", "⚠️ *Alerta:* " + title + (summary ? "\n" + summary : ""));
+  }
+  lines.push("", "_Fuente: Google Weather · `#clima <ciudad> [ahora|horas|días]`_");
+  await m.reply(lines.join("\n"));
 }
 async function cmdIp(ctx, input) {
   const { m, fetch, signal } = ctx;
@@ -396,8 +493,8 @@ export default {
   commands: ["ssweb", "translate", "qr", "shorturl", "tempmail", "inbox", "clima", "ip", "calc", "password", "coin", "dado", "github", "crypto", "cambio", "dolar"],
   aliases: ["ss", "tr", "short", "tinyurl", "weather", "calculadora", "pass", "moneda", "cripto"],
   category: "tools",
-  description: "Capturas web, traductor, QR, acortador, correo temporal, clima, IP, calculadora, GitHub, cripto y cambio",
-  usage: "ssweb <url> | translate <texto> | qr <texto> | shorturl <url> | tempmail | inbox <correo> | clima <ciudad> | ip [ip] | calc <operación> | password [largo] | coin | dado [caras] | github <user/repo> | crypto <moneda> | cambio <monto> <de> [a]",
+  description: "Capturas web, traductor, QR, acortador, correo temporal, clima (Google Weather), IP, calculadora, GitHub, cripto y cambio",
+  usage: "ssweb <url> | translate <texto> | qr <texto> | shorturl <url> | tempmail | inbox <correo> | clima <ciudad> [ahora|horas|días] | ip [ip] | calc <operación> | password [largo] | coin | dado [caras] | github <user/repo> | crypto <moneda> | cambio <monto> <de> [a]",
   cooldownMs: 2500,
   timeoutMs: 90000,
   async run(ctx) {

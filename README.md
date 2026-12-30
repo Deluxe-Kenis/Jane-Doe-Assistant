@@ -157,6 +157,16 @@ Sistema de moderación para grupos; los datos se guardan por grupo y miembro en 
 
 `action: "kick"` expulsa al llegar al límite; podés poner `"none"` para solo avisar sin expulsar.
 
+## Clima con Google Weather (`#clima`)
+
+`#clima` usa la librería portada de **Google Weather** (`lib/google-weather.js`, adaptada del gist de `ayashiiiyo`), sin API key:
+
+- `#clima <ciudad>` → clima actual + próximas 6 horas + próximos 5 días (incluye alertas si las hay).
+- `#clima <ciudad> ahora` → solo condiciones actuales.
+- `#clima <ciudad> horas` → próximas 12 horas.
+- `#clima <ciudad> días` → próximos 7 días.
+- Sin ciudad usa **Buenos Aires** por defecto. Si Google Weather falla, cae automáticamente a wttr.in.
+
 ## Pinterest (búsqueda y descarga en álbum)
 
 - `#pinterest <búsqueda>` (o `#pin <búsqueda>`): consulta Pinterest y envía hasta **6 imágenes** juntas en un **álbum** de WhatsApp (configurable con `pinterest.albumCount`, de 2 a 10). Así no se mandan varios mensajes sueltos.
@@ -343,6 +353,7 @@ Los comandos empiezan con `#` en esta versión. Algunos para probar:
 | `#autodownload` / `#autosticker` / `#autoia` | Automatizaciones por chat (en grupos: admin; en privado: dueño) |
 | `#warn` / `#warns` / `#unwarn` | Advertencias para miembros del grupo |
 | `#waifu` / `#neko` / `#loli` / `#tomboy` / `#femboy` / `#animefoto` | Imágenes aleatorias de anime por categoría con botón **⏭️ Siguiente** (`#menu anime` también muestra una imagen aleatoria con ese botón) |
+| `#clima <ciudad> [ahora\|horas\|días]` | Clima actual, próximas horas y pronóstico de días con **Google Weather** (sin API key) |
 | `#pinterest <búsqueda>` | Busca imágenes en Pinterest y las envía juntas en un **álbum** (sin spam de mensajes) |
 | `#pinterest <enlace>` / `#pindl <enlace>` | Descarga la imagen de un pin de Pinterest (también acepta enlaces `pin.it`) |
 | `#tools1500 [grupo]` | Ayuda de las 1602 herramientas simples portadas de Deluxe Assistant (`.newbot/case.js`) |
