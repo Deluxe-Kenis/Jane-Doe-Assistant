@@ -1,5 +1,5 @@
 import { loadRegistro, recordPrivateChat, saveUser } from "../lib/registro.js";
-import { drawRegisterCanvas, renderRegisterImage } from "../lib/registro-card.js";
+import { renderRegisterCard } from "../lib/registro-card.js";
 
 const pending = new Map(); // key -> { step: "name"|"age", name?, at }
 const PENDING_TTL_MS = 5 * 60 * 1000;
@@ -82,6 +82,43 @@ function registerUser(ctx, key, name, age) {
   });
   return user;
 }
+const AVATAR_TTL_MS = 10 * 60 * 1000;
+const AVATAR_FAIL_TTL_MS = 2 * 60 * 1000;
+const avatarCache = new Map();
+async function resolveAvatar(ctx, card, opts) {
+  const getter = ctx?.getProfilePicture || ctx?.client?.getProfilePicture;
+  if (typeof getter !== "function") return null;
+  const jid = opts?.avatarJid || card?.jid || ctx?.m?.senderPn || ctx?.m?.sender || null;
+  if (!jid) return null;
+  const key = String(jid);
+  const now = Date.now();
+  const cached = avatarCache.get(key);
+  if (cached) {
+    if (cached.bytes && now - cached.at < AVATAR_TTL_MS) return cached.bytes;
+    if (!cached.bytes && now - cached.at < AVATAR_FAIL_TTL_MS) return null;
+  }
+  try {
+    const res = await getter(key);
+    const raw = res && res.bytes ? res.bytes : null;
+    const bytes = raw
+      ? (raw instanceof Uint8Array ? raw : (ArrayBuffer.isView(raw) ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength) : new Uint8Array(raw)))
+      : null;
+    if (bytes && bytes.length > 64) {
+      avatarCache.set(key, { bytes, at: now });
+      if (avatarCache.size > 80) {
+        const oldest = avatarCache.keys().next().value;
+        if (oldest !== undefined) avatarCache.delete(oldest);
+      }
+      return bytes;
+    }
+    avatarCache.set(key, { bytes: null, at: now });
+    return null;
+  } catch (e) {
+    console.log("REGISTRO-AVATAR-FETCH-ERROR:" + (e?.message || e));
+    avatarCache.set(key, { bytes: null, at: now });
+    return null;
+  }
+}
 async function sendRegisterCard(ctx, card, opts = {}) {
   const { m, config, signal } = ctx;
   const baseDir = config?.baseDir || ".";
@@ -92,8 +129,12 @@ async function sendRegisterCard(ctx, card, opts = {}) {
   const footer = opts.footer || botName;
   let bytes = null;
   try {
-    const cv = drawRegisterCanvas({ mode: "profile", botName, ...card });
-    bytes = await renderRegisterImage(cv, baseDir, signal);
+    const avatarBytes = await resolveAvatar(ctx, card, opts);
+    bytes = await renderRegisterCard(
+      { mode: "profile", botName, ...card, ...(avatarBytes ? { avatarBytes } : {}) },
+      baseDir,
+      signal
+    );
   } catch (e) {
     if (signal?.aborted) throw e;
     console.log("REGISTRO-CANVAS-ERROR:" + (e?.message || e));
@@ -148,6 +189,7 @@ async function sendRegisterCard(ctx, card, opts = {}) {
 function cardData(user) {
   return {
     mode: "profile",
+    jid: user?.jid || "",
     name: user?.name || "",
     age: user?.age || "",
     registeredAt: user?.registeredAt || 0

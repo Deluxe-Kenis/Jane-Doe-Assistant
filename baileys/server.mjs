@@ -1095,12 +1095,42 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
     return { meJid: meJid || barePn(sock?.user?.id) || "", meLid: meLid || "" };
   }
 
+  async function fetchProfilePicture(jid) {
+    if (!jid || !sock || typeof sock.profilePictureUrl !== "function") return null;
+    let url = null;
+    for (const type of ["image", "preview"]) {
+      try {
+        url = await sock.profilePictureUrl(String(jid), type, 6000);
+      } catch {
+        url = null;
+      }
+      if (url) break;
+    }
+    if (!url) return null;
+    try {
+      const res = await mbFetch(url, {
+        maxBytes: 4 * 1024 * 1024,
+        timeoutMs: 15000,
+        headers: { "user-agent": "Mozilla/5.0" }
+      });
+      if (!res || !res.ok) return null;
+      const bytes = res.bytes && res.bytes.length ? res.bytes : null;
+      if (!bytes || bytes.length < 64) return null;
+      const mime = (res.headers && res.headers["content-type"]) || "image/jpeg";
+      return { bytes: Buffer.from(bytes), mime };
+    } catch (e) {
+      log("PROFILE-PIC-FETCH-ERROR:" + (e?.message || e));
+      return null;
+    }
+  }
+
   const clientApi = {
     message: {
       send: (chat, content, opts) => sendContent(chat, content, opts || {}),
       reply: (chat, content, opts) => sendContent(chat, content, opts || {})
     },
     getCredentials: clientCredentials,
+    getProfilePicture: (jid) => fetchProfilePicture(jid),
     getGroupMetadata: (chat) => getGroupMetadata(chat),
     group: {
       getGroupMetadata: (chat) => getGroupMetadata(chat),
@@ -1244,7 +1274,8 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
         cpuMs: Math.round((process.cpuUsage().user + process.cpuUsage().system) / 1000)
       }),
       getGroupMetadata: (chatJid) => getGroupMetadata(chatJid || chat),
-      getAdminInfo: () => getAdminInfo(m)
+      getAdminInfo: () => getAdminInfo(m),
+      getProfilePicture: (jid) => fetchProfilePicture(jid || m.senderPn || m.sender)
     };
     return ctx;
   }
@@ -1510,7 +1541,8 @@ export function createHost({ config, baseDir, plugins, registry, downloadContent
       fetch: mbFetch,
       m: null,
       signal: null,
-      getGroupMetadata: (jid) => getGroupMetadata(jid || chat)
+      getGroupMetadata: (jid) => getGroupMetadata(jid || chat),
+      getProfilePicture: (jid) => fetchProfilePicture(jid)
     };
     const eventFeatState = loadFeatures(baseDir);
     for (const plugin of plugins) {
